@@ -15,6 +15,15 @@ load_dotenv(ENV_PATH)
 
 def get_ai_status() -> dict:
     load_dotenv(ENV_PATH, override=True)
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if groq_key:
+        groq_model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+        return {
+            "ai_configured": True,
+            "model": groq_model,
+            "mode_label": "IA en la nube activa (Groq)",
+        }
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     return {
@@ -26,7 +35,7 @@ def get_ai_status() -> dict:
 
 def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
     clean_key = (api_key or "").strip()
-    clean_model = (model or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    is_groq = clean_key.startswith("gsk_")
 
     existing_lines: list[str] = []
     if ENV_PATH.exists():
@@ -38,22 +47,29 @@ def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
         if not stripped or stripped.startswith("#"):
             filtered.append(line)
             continue
-        if stripped.startswith("GEMINI_API_KEY=") or stripped.startswith("GEMINI_MODEL="):
+        if is_groq and (stripped.startswith("GROQ_API_KEY=") or stripped.startswith("GROQ_MODEL=")):
+            continue
+        if not is_groq and (stripped.startswith("GEMINI_API_KEY=") or stripped.startswith("GEMINI_MODEL=")):
             continue
         filtered.append(line)
 
-    if clean_key:
-        filtered.append(f"GEMINI_API_KEY={clean_key}")
-    filtered.append(f"GEMINI_MODEL={clean_model}")
+    if is_groq:
+        clean_model = (model or os.getenv("GROQ_MODEL") or "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+        filtered.append(f"GROQ_API_KEY={clean_key}")
+        filtered.append(f"GROQ_MODEL={clean_model}")
+        os.environ["GROQ_API_KEY"] = clean_key
+        os.environ["GROQ_MODEL"] = clean_model
+    else:
+        clean_model = (model or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        if clean_key:
+            filtered.append(f"GEMINI_API_KEY={clean_key}")
+            os.environ["GEMINI_API_KEY"] = clean_key
+        else:
+            os.environ.pop("GEMINI_API_KEY", None)
+        filtered.append(f"GEMINI_MODEL={clean_model}")
+        os.environ["GEMINI_MODEL"] = clean_model
 
     ENV_PATH.write_text("\n".join(filtered).strip() + "\n", encoding="utf-8")
-
-    if clean_key:
-        os.environ["GEMINI_API_KEY"] = clean_key
-    else:
-        os.environ.pop("GEMINI_API_KEY", None)
-    os.environ["GEMINI_MODEL"] = clean_model
-
     return get_ai_status()
 
 
@@ -64,10 +80,24 @@ Reglas estrictas de redacción y fiabilidad:
 1. REDACCIÓN PROPIA EN TERCERA PERSONA: Redacta siempre en tercera persona o estilo impersonal objetivo (nunca en primera persona como "yo", "nosotros", "crecimos", "tenemos" o "nuestro", aunque el texto original esté escrito así). Explica las ideas con tus propias palabras de forma fluida y directa, evitando copiar frases literales.
 2. FIDELIDAD Y TÉRMINOS CLAVE: Conserva los conceptos importantes, nombres propios, definiciones, datos y términos técnicos del texto original, sin inventar información externa. Si un ejemplo no aparece o no se deduce directamente del texto, deja "example" en null.
 3. COBERTURA COMPLETA: Recoge todo el recorrido del material (contexto o problema, idea central, funcionamiento/desarrollo, beneficios o consecuencias y conclusión).
-4. Sin mencionar procesos internos, prompts, JSON ni bloques técnicos.
+4. Sin mencionar procesos internos, prompts, JSON ni bloques técnicos dentro de los textos redactados.
 5. En "comparison", rellena "left_label" y "right_label" con los nombres reales de los dos elementos o enfoques comparados.
 6. En "review_points", destaca las ideas esenciales de repaso y posibles confusiones que surjan del texto.
 7. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con el contenido del texto, con respuesta clara y pista breve (o null).
+"""
+
+GROQ_JSON_SCHEMA_INSTRUCTION = """
+Devuelve exclusivamente un objeto JSON válido con exactamente estas claves:
+{
+  "title": "string",
+  "overview": "string",
+  "sections": [{"heading": "string", "body": "string"}],
+  "glossary": [{"term": "string", "definition": "string", "example": "string o null"}],
+  "flow": ["string"],
+  "comparison": [{"dimension": "string", "left_label": "string", "right_label": "string", "left": "string", "right": "string"}],
+  "review_points": ["string"],
+  "quiz": [{"question": "string", "hint": "string o null", "answer": "string"}]
+}
 """
 
 RESPONSE_SCHEMA = {
@@ -460,9 +490,9 @@ def _build_study_prompt(title: str | None, blocks: list[NoteBlock], output_mode:
     title_text = (title or "").strip() or "Propón un título claro y fiel al temario"
 
     mode_instruction = (
-        "Modo solicitado: RESUMEN A SECAS. Redacta en tercera persona con tus propias palabras un 'overview' completo y claro que recoja toda la esencia del documento manteniendo sus términos importantes, y desglosa en 'sections' los puntos principales bien sintetizados. Puedes dejar glossary, comparison, review_points y quiz vacíos."
+        "Modo solicitado: RESUMEN A SECAS. Redacta en tercera persona con tus propias palabras un 'overview' completo y claro que recoja toda la esencia del documento manteniendo sus términos importantes, y desglosa en 'sections' los puntos principales bien sintetizados. Deja glossary, flow, comparison, review_points y quiz como listas vacías []."
         if output_mode == "summary"
-        else "Modo solicitado: GUÍA COMPLETA. Redacta en tercera persona con tus propias palabras manteniendo los términos importantes del texto tanto el resumen ('overview' y 'sections') como el glosario, esquema visual, puntos clave de repaso y preguntas de autoevaluación."
+        else "Modo solicitado: GUÍA COMPLETA. Redacta en tercera persona con tus propias palabras manteniendo los términos importantes del texto tanto el resumen ('overview' y 'sections') como el glosario, esquema visual ('flow'), tabla comparativa ('comparison'), puntos clave de repaso ('review_points') y preguntas de autoevaluación ('quiz')."
     )
 
     return f"""Título indicado: {title_text}
@@ -479,6 +509,7 @@ def _sanitize_ai_guide(
     title: str | None,
     blocks: list[NoteBlock],
     output_mode: str = "full",
+    provider_name: str = "IA",
 ) -> dict | None:
     if not isinstance(parsed, dict):
         return None
@@ -562,7 +593,7 @@ def _sanitize_ai_guide(
         or str(parsed.get("title") or "").strip()
         or (blocks[0].heading if blocks else "Resumen de estudio")
     )
-    mode_tag = "Resumen con IA" if output_mode == "summary" else "Guía redactada con IA"
+    mode_tag = f"Resumen con {provider_name}" if output_mode == "summary" else f"Guía redactada con {provider_name}"
 
     return {
         "title": resolved_title,
@@ -579,6 +610,68 @@ def _sanitize_ai_guide(
     }
 
 
+def _call_groq(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict | None:
+    load_dotenv(ENV_PATH, override=True)
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+    proto = "https" + "://"
+    endpoint = f"{proto}[api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
+
+    request_body = {
+        "model": model,
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": SYSTEM_STUDY_INSTRUCTION + "\n" + GROQ_JSON_SCHEMA_INSTRUCTION,
+            },
+            {
+                "role": "user",
+                "content": _build_study_prompt(title, blocks, output_mode),
+            },
+        ],
+    }
+
+    try:
+        with httpx.Client(timeout=60.0) as client:
+            response = client.post(
+                endpoint,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=request_body,
+            )
+            if response.status_code >= 400:
+                err_msg = ""
+                try:
+                    err_msg = response.json().get("error", {}).get("message", "")
+                except Exception:
+                    err_msg = response.text[:180]
+                raise ValueError(f"Error de Groq ({response.status_code}): {err_msg or 'revisa tu API key o el modelo configurado.'}")
+
+            payload = response.json()
+            choices = payload.get("choices") or []
+            raw_text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+            if not raw_text:
+                raise ValueError("Groq devolvió una respuesta vacía.")
+
+            cleaned_json = _strip_code_fences(raw_text)
+            parsed = json.loads(cleaned_json)
+            result = _sanitize_ai_guide(parsed, title, blocks, output_mode, provider_name="Groq")
+            if result is None:
+                raise ValueError("La respuesta de Groq no tuvo la estructura esperada.")
+            return result
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"No se pudo completar la petición a Groq: {exc}") from exc
+
+
 def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict | None:
     load_dotenv(ENV_PATH, override=True)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -590,13 +683,13 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
     proto = "https" + "://"
     if api_key.startswith("AQ."):
         endpoints = [
-            f"{proto}aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
-            f"{proto}generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            f"{proto}[aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
+            f"{proto}[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
         ]
     else:
         endpoints = [
-            f"{proto}generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            f"{proto}aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
+            f"{proto}[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
+            f"{proto}[aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
         ]
 
     request_body = {
@@ -645,7 +738,7 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
 
                 cleaned_json = _strip_code_fences(raw_text)
                 parsed = json.loads(cleaned_json)
-                result = _sanitize_ai_guide(parsed, title, blocks, output_mode)
+                result = _sanitize_ai_guide(parsed, title, blocks, output_mode, provider_name="IA")
                 if result is not None:
                     return result
                 last_error = "La respuesta de Gemini no tuvo la estructura esperada."
@@ -656,11 +749,13 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
 
 
 def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict:
-    """Genera resumen directo o guía completa con IA si hay clave; si no, usa el motor local."""
+    """Prioriza Groq si hay clave configurada; si no, usa Gemini o el motor local."""
+    groq_guide = _call_groq(title, blocks, output_mode)
+    if groq_guide is not None:
+        return groq_guide
+
     ai_guide = _call_gemini(title, blocks, output_mode)
     if ai_guide is not None:
         return ai_guide
+
     return _synthesize_fallback(title, blocks, output_mode)
-
-
-
