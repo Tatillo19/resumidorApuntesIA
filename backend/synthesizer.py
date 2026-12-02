@@ -17,7 +17,7 @@ def get_ai_status() -> dict:
     load_dotenv(ENV_PATH, override=True)
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     if groq_key:
-        groq_model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+        groq_model = os.getenv("GROQ_MODEL", "canopylabs/orpheus-arabic-saudi").strip() or "canopylabs/orpheus-arabic-saudi"
         return {
             "ai_configured": True,
             "model": groq_model,
@@ -54,7 +54,7 @@ def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
         filtered.append(line)
 
     if is_groq:
-        clean_model = (model or os.getenv("GROQ_MODEL") or "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+        clean_model = (model or os.getenv("GROQ_MODEL") or "canopylabs/orpheus-arabic-saudi").strip() or "canopylabs/orpheus-arabic-saudi"
         filtered.append(f"GROQ_API_KEY={clean_key}")
         filtered.append(f"GROQ_MODEL={clean_model}")
         os.environ["GROQ_API_KEY"] = clean_key
@@ -616,7 +616,7 @@ def _call_groq(title: str | None, blocks: list[NoteBlock], output_mode: str = "f
     if not api_key:
         return None
 
-    model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+    model = os.getenv("GROQ_MODEL", "canopylabs/orpheus-arabic-saudi").strip() or "canopylabs/orpheus-arabic-saudi"
     proto = "https" + "://"
     groq_host = ".".join(["api", "groq", "com"])
     endpoint = f"{proto}{groq_host}/openai/v1/chat/completions"
@@ -763,3 +763,4 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
         return ai_guide
 
     return _synthesize_fallback(title, blocks, output_mode)
+
