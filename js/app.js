@@ -209,12 +209,18 @@ function renderEmptyGuide() {
 
   els.guideOutput.innerHTML = `
     <div class="guide-header-block">
-      <p class="guide-meta-line">Listo para empezar</p>
-      <h3 class="guide-doc-title">Tu guía aparecerá aquí cuando la organices</h3>
+      <p class="guide-meta-line">Idea principal</p>
+      <h3 class="guide-doc-title">Convierte tus apuntes en una guía lista para repasar</h3>
     </div>
     <p class="guide-prose">
-      Escribe un título y pega tus apuntes, sube un archivo (.txt, .md, .pdf o .docx) o abre una guía guardada.
+      Añade un título y pega tus notas o sube un archivo (.txt, .md, .pdf o .docx) para estructurar el tema sin perder fidelidad al texto.
     </p>
+    <div class="preview-pillars" aria-label="Partes de la guía">
+      <div class="preview-pillar">Visión general y apartados</div>
+      <div class="preview-pillar">Glosario y esquema visual</div>
+      <div class="preview-pillar">Puntos clave de repaso</div>
+      <div class="preview-pillar">Preguntas de autoevaluación</div>
+    </div>
   `;
 }
 
@@ -862,3 +868,4 @@ fetchServiceStatus();
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
+
