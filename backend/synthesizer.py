@@ -16,7 +16,7 @@ load_dotenv(ENV_PATH)
 def get_ai_status() -> dict:
     load_dotenv(ENV_PATH, override=True)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     return {
         "ai_configured": bool(api_key),
         "model": model,
@@ -26,7 +26,7 @@ def get_ai_status() -> dict:
 
 def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
     clean_key = (api_key or "").strip()
-    clean_model = (model or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    clean_model = (model or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
     existing_lines: list[str] = []
     if ENV_PATH.exists():
@@ -585,7 +585,7 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
     if not api_key:
         return None
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
     proto = "https" + "://"
     if api_key.startswith("AQ."):
@@ -622,6 +622,10 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
         with httpx.Client(timeout=90.0) as client:
             for endpoint in endpoints:
                 response = client.post(endpoint, params={"key": api_key}, json=request_body)
+                if response.status_code == 400 and "thinking" in response.text.lower():
+                    fallback_body = json.loads(json.dumps(request_body))
+                    fallback_body["generationConfig"].pop("thinkingConfig", None)
+                    response = client.post(endpoint, params={"key": api_key}, json=fallback_body)
                 if response.status_code >= 400:
                     err_msg = ""
                     try:
@@ -657,4 +661,5 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
     if ai_guide is not None:
         return ai_guide
     return _synthesize_fallback(title, blocks, output_mode)
+
 
