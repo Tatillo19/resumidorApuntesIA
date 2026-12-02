@@ -3,9 +3,16 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from chunker import split_notes_with_context
-from database import delete_guide_by_id, get_guide_by_id, init_db, list_guides, save_guide
+from database import (
+    delete_guide_by_id,
+    get_guide_by_id,
+    init_db,
+    list_guides,
+    save_guide,
+    update_guide_title,
+)
 from extractor import extract_text_from_upload
-from models import NoteInput, StudyGuideResponse, StudyGuideSummary
+from models import GuideRenameInput, NoteInput, StudyGuideResponse, StudyGuideSummary
 from synthesizer import synthesize_study_guide
 
 
@@ -15,7 +22,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="IA Resumen Apuntes API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="IA Resumen Apuntes API", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -42,6 +49,17 @@ def get_single_guide(guide_id: int) -> dict:
     if not guide:
         raise HTTPException(status_code=404, detail="Guía no encontrada.")
     return guide
+
+
+@app.patch("/api/guides/{guide_id}", response_model=StudyGuideResponse)
+def rename_guide(guide_id: int, payload: GuideRenameInput) -> dict:
+    cleaned = payload.title.strip()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="El título no puede estar vacío.")
+    updated = update_guide_title(guide_id, cleaned)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Guía no encontrada.")
+    return updated
 
 
 @app.delete("/api/guides/{guide_id}", status_code=204)

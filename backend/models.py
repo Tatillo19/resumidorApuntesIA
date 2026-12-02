@@ -6,6 +6,10 @@ class NoteInput(BaseModel):
     raw_notes: str = Field(..., min_length=1, max_length=250000)
 
 
+class GuideRenameInput(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 class StudySection(BaseModel):
     heading: str
     body: str
@@ -37,6 +41,7 @@ class StudyGuideResponse(BaseModel):
     source_label: str
     created_at: str
     blocks_count: int
+    raw_notes: str = ""
     overview: str
     sections: list[StudySection]
     glossary: list[GlossaryEntry]

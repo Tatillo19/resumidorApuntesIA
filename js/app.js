@@ -1,4 +1,4 @@
-﻿const API_BASE = "[http://127.0.0.1:8000](http://127.0.0.1:8000)";
+﻿const API_BASE = "http://127.0.0.1:8000";
 
 const SAMPLE_GUIDE = {
   title: "Sistemas operativos: procesos, hilos y planificación de CPU",
@@ -271,10 +271,29 @@ function renderGuide(guide) {
         .join("")
     : '<p class="saved-empty">No hay preguntas disponibles para esta guía.</p>';
 
+  const rawText = guide.raw_notes || guide.rawNotes || "";
+  const sourceBlockMarkup = rawText
+    ? `
+    <div class="guide-block">
+      <details class="source-details">
+        <summary class="source-summary">Ver apuntes originales de referencia</summary>
+        <pre class="source-raw-text">${escapeText(rawText)}</pre>
+      </details>
+    </div>
+  `
+    : "";
+
+  const renameBtnMarkup = guide.id
+    ? `<button type="button" id="rename-guide-btn" class="btn btn-quiet">Renombrar</button>`
+    : "";
+
   els.guideOutput.innerHTML = `
     <div class="guide-header-block">
       <p class="guide-meta-line">${escapeText(guide.source_label || guide.sourceLabel || "Guía de estudio")}</p>
-      <h3 class="guide-doc-title">${escapeText(guide.title)}</h3>
+      <div class="saved-header">
+        <h3 class="guide-doc-title">${escapeText(guide.title)}</h3>
+        ${renameBtnMarkup}
+      </div>
     </div>
 
     <div class="guide-block">
@@ -320,7 +339,44 @@ function renderGuide(guide) {
       <h3>Preguntas de autoevaluación</h3>
       <div class="quiz-list">${quizMarkup}</div>
     </div>
+
+    ${sourceBlockMarkup}
   `;
+
+  const renameBtn = document.getElementById("rename-guide-btn");
+  if (renameBtn) {
+    renameBtn.addEventListener("click", handleRenameActiveGuide);
+  }
+}
+
+async function handleRenameActiveGuide() {
+  if (!state.guide?.id || state.busy) return;
+  const currentTitle = state.guide.title || "";
+  const nextTitle = window.prompt("Nuevo título para esta guía:", currentTitle);
+  if (nextTitle === null) return;
+  const trimmed = nextTitle.trim();
+  if (!trimmed || trimmed === currentTitle) return;
+
+  setBusy(true);
+  try {
+    const res = await fetch(`${API_BASE}/api/guides/${encodeURIComponent(state.guide.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: trimmed })
+    });
+    if (!res.ok) {
+      throw new Error("No se pudo actualizar el título.");
+    }
+    const updated = await res.json();
+    state.guide = updated;
+    renderGuide(state.guide);
+    await fetchSavedGuides();
+    setStatus("Título actualizado en tu cuaderno guardado.", "info");
+  } catch {
+    setStatus("No se ha podido cambiar el título de la guía.", "error");
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function fetchSavedGuides() {
@@ -642,7 +698,9 @@ els.uploadGuideBtn.addEventListener("click", buildGuideFromUploadedFile);
 els.refreshGuidesBtn.addEventListener("click", fetchSavedGuides);
 els.copyBtn.addEventListener("click", copyGuideText);
 els.downloadBtn.addEventListener("click", downloadGuideFile);
-els.printBtn.addEventListener("click", () => window.print());
+if (els.printBtn) {
+  els.printBtn.addEventListener("click", () => window.print());
+}
 
 els.guideOutput.addEventListener("click", (e) => {
   const toggleBtn = e.target.closest("[data-toggle-answer]");
@@ -703,4 +761,3 @@ renderGuide(state.guide);
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
-

@@ -63,7 +63,7 @@ def save_guide(raw_notes: str, guide_data: dict) -> dict:
         conn.commit()
         guide_id = int(cursor.lastrowid)
 
-    return {"id": guide_id, "created_at": created_at, **payload}
+    return {"id": guide_id, "created_at": created_at, "raw_notes": raw_notes, **payload}
 
 
 def list_guides(limit: int = 50) -> list[dict]:
@@ -94,7 +94,7 @@ def get_guide_by_id(guide_id: int) -> dict | None:
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT id, title, source_label, blocks_count, created_at, guide_json
+            SELECT id, title, source_label, raw_notes, blocks_count, created_at, guide_json
             FROM study_guides
             WHERE id = ?
             """,
@@ -109,6 +109,55 @@ def get_guide_by_id(guide_id: int) -> dict | None:
         "id": int(row["id"]),
         "title": row["title"],
         "source_label": row["source_label"],
+        "raw_notes": row["raw_notes"] or "",
+        "blocks_count": int(row["blocks_count"]),
+        "created_at": row["created_at"],
+        "overview": parsed.get("overview", ""),
+        "sections": parsed.get("sections", []),
+        "glossary": parsed.get("glossary", []),
+        "flow": parsed.get("flow", []),
+        "comparison": parsed.get("comparison", []),
+        "review_points": parsed.get("review_points", []),
+        "quiz": parsed.get("quiz", []),
+    }
+
+
+def update_guide_title(guide_id: int, new_title: str) -> dict | None:
+    cleaned_title = new_title.strip()
+    if not cleaned_title:
+        return None
+
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, title, source_label, raw_notes, blocks_count, created_at, guide_json
+            FROM study_guides
+            WHERE id = ?
+            """,
+            (guide_id,),
+        ).fetchone()
+
+        if not row:
+            return None
+
+        parsed = json.loads(row["guide_json"])
+        parsed["title"] = cleaned_title
+
+        conn.execute(
+            """
+            UPDATE study_guides
+            SET title = ?, guide_json = ?
+            WHERE id = ?
+            """,
+            (cleaned_title, json.dumps(parsed, ensure_ascii=False), guide_id),
+        )
+        conn.commit()
+
+    return {
+        "id": int(row["id"]),
+        "title": cleaned_title,
+        "source_label": row["source_label"],
+        "raw_notes": row["raw_notes"] or "",
         "blocks_count": int(row["blocks_count"]),
         "created_at": row["created_at"],
         "overview": parsed.get("overview", ""),
