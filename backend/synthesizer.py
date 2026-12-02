@@ -813,4 +813,3 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
 
     return _synthesize_fallback(title, blocks, output_mode)
 
-
