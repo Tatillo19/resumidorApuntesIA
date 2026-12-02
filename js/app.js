@@ -122,6 +122,11 @@ const els = {
   focusNotesLink: document.getElementById("focus-notes-link")
 };
 
+function getSelectedOutputMode() {
+  const checked = document.querySelector('input[name="output-mode"]:checked');
+  return checked ? checked.value : "full";
+}
+
 function escapeText(value) {
   const span = document.createElement("span");
   span.textContent = value ?? "";
@@ -324,25 +329,10 @@ function renderGuide(guide) {
     ? `<button type="button" id="rename-guide-btn" class="btn btn-quiet">Renombrar</button>`
     : "";
 
-  els.guideOutput.innerHTML = `
-    <div class="guide-header-block">
-      <p class="guide-meta-line">${escapeText(guide.source_label || guide.sourceLabel || "Guía de estudio")}</p>
-      <div class="saved-header">
-        <h3 class="guide-doc-title">${escapeText(guide.title)}</h3>
-        ${renameBtnMarkup}
-      </div>
-    </div>
-
-    <div class="guide-block">
-      <h3>Visión general</h3>
-      <p class="guide-prose">${escapeText(guide.overview)}</p>
-    </div>
-
-    <div class="guide-block">
-      <h3>Resumen por apartados</h3>
-      ${sectionsMarkup}
-    </div>
-
+  const isSummaryOnly = (guide.output_mode || guide.outputMode) === "summary";
+  const extendedBlocksMarkup = isSummaryOnly
+    ? ""
+    : `
     <div class="guide-block">
       <h3>Glosario de conceptos clave</h3>
       <dl class="glossary-list">${glossaryMarkup}</dl>
@@ -376,6 +366,28 @@ function renderGuide(guide) {
       <h3>Preguntas de autoevaluación</h3>
       <div class="quiz-list">${quizMarkup}</div>
     </div>
+  `;
+
+  els.guideOutput.innerHTML = `
+    <div class="guide-header-block">
+      <p class="guide-meta-line">${escapeText(guide.source_label || guide.sourceLabel || "Guía de estudio")}</p>
+      <div class="saved-header">
+        <h3 class="guide-doc-title">${escapeText(guide.title)}</h3>
+        ${renameBtnMarkup}
+      </div>
+    </div>
+
+    <div class="guide-block">
+      <h3>${isSummaryOnly ? "Resumen general" : "Visión general"}</h3>
+      <p class="guide-prose">${escapeText(guide.overview)}</p>
+    </div>
+
+    <div class="guide-block">
+      <h3>${isSummaryOnly ? "Ideas principales por partes" : "Resumen por apartados"}</h3>
+      ${sectionsMarkup}
+    </div>
+
+    ${extendedBlocksMarkup}
 
     ${sourceBlockMarkup}
   `;
@@ -530,7 +542,8 @@ async function buildGuideFromNotes() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: els.topicTitle.value.trim() || null,
-        raw_notes: raw
+        raw_notes: raw,
+        output_mode: getSelectedOutputMode()
       })
     });
 
@@ -569,6 +582,7 @@ async function buildGuideFromUploadedFile() {
   try {
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("output_mode", getSelectedOutputMode());
     const customTitle = els.topicTitle.value.trim();
     if (customTitle) {
       formData.append("title", customTitle);
@@ -868,4 +882,5 @@ fetchServiceStatus();
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
+
 

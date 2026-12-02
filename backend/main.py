@@ -1,4 +1,5 @@
 ﻿from contextlib import asynccontextmanager
+from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -22,7 +23,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="IA Resumen Apuntes API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="IA Resumen Apuntes API", version="0.5.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -86,7 +87,7 @@ def create_study_guide(payload: NoteInput) -> dict:
         raise HTTPException(status_code=400, detail="El contenido de los apuntes no puede estar vacío.")
 
     blocks = split_notes_with_context(cleaned_notes)
-    synthesized = synthesize_study_guide(payload.title, blocks)
+    synthesized = synthesize_study_guide(payload.title, blocks, output_mode=payload.output_mode)
     return save_guide(cleaned_notes, synthesized)
 
 
@@ -94,6 +95,7 @@ def create_study_guide(payload: NoteInput) -> dict:
 async def create_guide_from_upload(
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
+    output_mode: Literal["summary", "full"] = Form(default="full"),
 ) -> dict:
     content = await file.read()
     try:
@@ -103,5 +105,5 @@ async def create_guide_from_upload(
 
     resolved_title = (title or "").strip() or suggested_title
     blocks = split_notes_with_context(extracted_text)
-    synthesized = synthesize_study_guide(resolved_title, blocks)
+    synthesized = synthesize_study_guide(resolved_title, blocks, output_mode=output_mode)
     return save_guide(extracted_text, synthesized)

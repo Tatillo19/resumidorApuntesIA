@@ -35,6 +35,7 @@ def save_guide(raw_notes: str, guide_data: dict) -> dict:
     payload = {
         "title": guide_data["title"],
         "source_label": guide_data["source_label"],
+        "output_mode": guide_data.get("output_mode", "full"),
         "blocks_count": guide_data["blocks_count"],
         "overview": guide_data["overview"],
         "sections": guide_data["sections"],
@@ -109,6 +110,7 @@ def get_guide_by_id(guide_id: int) -> dict | None:
         "id": int(row["id"]),
         "title": row["title"],
         "source_label": row["source_label"],
+        "output_mode": parsed.get("output_mode", "full"),
         "raw_notes": row["raw_notes"] or "",
         "blocks_count": int(row["blocks_count"]),
         "created_at": row["created_at"],
@@ -157,6 +159,7 @@ def update_guide_title(guide_id: int, new_title: str) -> dict | None:
         "id": int(row["id"]),
         "title": cleaned_title,
         "source_label": row["source_label"],
+        "output_mode": parsed.get("output_mode", "full"),
         "raw_notes": row["raw_notes"] or "",
         "blocks_count": int(row["blocks_count"]),
         "created_at": row["created_at"],

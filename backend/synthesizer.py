@@ -58,15 +58,15 @@ def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
 
 
 SYSTEM_STUDY_INSTRUCTION = """Eres un tutor y redactor de guías de estudio en español.
-Tu tarea es transformar apuntes y temarios en una guía de repaso clara, humana, bien estructurada y fiel al texto original.
+Tu tarea es transformar apuntes, documentos y temarios en un resumen o guía de repaso clara, humana, bien estructurada y fiel al texto original.
 
 Reglas estrictas de fiabilidad:
 1. Usa ÚNICAMENTE la información que aparece en los apuntes proporcionados. No inventes datos, cifras, fechas, autores ni ejemplos que no estén respaldados por el texto. Si un ejemplo no se deduce claramente de los apuntes, deja "example" en null.
-2. No omitas apartados relevantes ni aplastes matices importantes del temario.
-3. Escribe en lenguaje natural de estudio, sin mencionar bloques internos, prompts, JSON ni procesos técnicos.
+2. Sintetiza TODO el recorrido del documento (contexto/problema, idea principal, funcionamiento, argumentos clave y conclusión), nunca te quedes solo con las primeras líneas.
+3. Escribe en lenguaje natural, sin mencionar bloques internos, prompts, JSON ni procesos técnicos.
 4. En "comparison", rellena "left_label" y "right_label" con los nombres reales de los dos elementos, apartados o conceptos comparados.
-5. En "review_points", incluye lo esencial para fijar antes de un examen o repaso y señala confusiones habituales o matices delicados que surjan del propio texto.
-6. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con la información de los apuntes, acompañadas de una respuesta clara y fiel al texto (y una pista breve si ayuda, o null).
+5. En "review_points", incluye lo esencial para fijar antes de un examen o repaso y señala matices clave que surjan del propio texto.
+6. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con la información del texto, acompañadas de una respuesta clara y fiel (y una pista breve si ayuda, o null).
 """
 
 RESPONSE_SCHEMA = {
@@ -144,13 +144,125 @@ RESPONSE_SCHEMA = {
     ],
 }
 
+_STOPWORDS = {
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a",
+    "en", "con", "por", "para", "sin", "sobre", "entre", "hasta", "desde", "que",
+    "se", "su", "sus", "es", "son", "como", "más", "pero", "si", "no", "ya", "o", "y",
+    "e", "u", "lo", "le", "les", "nos", "este", "esta", "estos", "estas", "ese", "esa",
+    "ser", "estar", "tiene", "tienen", "puede", "pueden", "cuando", "donde", "qué",
+}
+
+_BAD_TERM_PREFIXES = (
+    "porque ", "si ", "cuando ", "para ", "en ", "además ", "cualquiera ",
+    "aunque ", "como ", "donde ", "esto ", "esta ", "este ", "lo ", "la mejor ",
+)
+
+
+def _is_meaningful_sentence(text: str) -> bool:
+    s = text.strip()
+    if len(s) < 18:
+        return False
+    if re.fullmatch(r"\d+[.)]?", s):
+        return False
+    return bool(re.search(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{3,}", s))
+
+
+def _split_paragraphs_and_sentences(text: str) -> list[list[str]]:
+    paragraphs = [p.strip() for p in re.split(r"\n+", text) if p.strip()]
+    result: list[list[str]] = []
+
+    for p_idx, para in enumerate(paragraphs):
+        cleaned_p = re.sub(r"^\d+[.)]\s*", "", para).strip()
+        raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned_p) if s.strip()]
+        valid_sents: list[str] = []
+        for s_idx, sent in enumerate(raw_sents):
+            # Descarta líneas cortas que son solo un título sin punto final
+            if s_idx == 0 and len(raw_sents) == 1 and len(sent.split()) <= 8 and not sent.endswith("."):
+                continue
+            if _is_meaningful_sentence(sent):
+                valid_sents.append(sent)
+        if valid_sents:
+            result.append(valid_sents)
+        elif p_idx > 0 and _is_meaningful_sentence(cleaned_p):
+            result.append([cleaned_p])
+
+    return result
+
+
+def _score_sentence(sent: str, para_idx: int, total_paras: int, word_freq: dict[str, int]) -> float:
+    words = re.findall(r"[a-záéíóúüñ0-9]+", sent.lower())
+    content_words = [w for w in words if len(w) > 3 and w not in _STOPWORDS]
+    if not content_words:
+        return 0.0
+
+    freq_score = sum(word_freq.get(w, 1) for w in content_words) / (len(content_words) ** 0.7)
+    score = freq_score
+
+    lower = sent.lower()
+    if re.search(r"\b(es un|es una|consiste en|se define|representa|significa|cumple|permite|sirve para|objetivo|problema)\b", lower):
+        score += 2.2
+    if re.search(r"\b(en definitiva|en resumen|por último|por tanto|además)\b", lower):
+        score += 1.0
+    if re.match(r"^(somos|crecimos|cualquiera que)\b", lower):
+        score -= 1.5
+    if total_paras > 1 and (para_idx == 0 or para_idx == total_paras - 1):
+        score += 0.4
+
+    return score
+
+
+def _extract_best_sentences(text: str, max_sentences: int = 4) -> list[str]:
+    para_sents = _split_paragraphs_and_sentences(text)
+    if not para_sents:
+        fallback = " ".join(text.split()).strip()
+        return [fallback[:260]] if fallback else []
+
+    all_words = re.findall(r"[a-záéíóúüñ0-9]+", text.lower())
+    word_freq: dict[str, int] = {}
+    for w in all_words:
+        if len(w) > 3 and w not in _STOPWORDS:
+            word_freq[w] = word_freq.get(w, 0) + 1
+
+    scored: list[tuple[float, int, int, str]] = []
+    total_paras = len(para_sents)
+    for p_idx, sents in enumerate(para_sents):
+        for s_idx, sent in enumerate(sents):
+            sc = _score_sentence(sent, p_idx, total_paras, word_freq)
+            scored.append((sc, p_idx, s_idx, sent))
+
+    # Selecciona las mejores frases evitando repetir varias del mismo párrafo si hay otros párrafos
+    scored_sorted = sorted(scored, key=lambda x: x[0], reverse=True)
+    chosen: list[tuple[int, int, str]] = []
+    used_paras: set[int] = set()
+
+    for _sc, p_idx, s_idx, sent in scored_sorted:
+        if p_idx in used_paras and len(used_paras) < total_paras:
+            continue
+        if any(sent == existing[2] for existing in chosen):
+            continue
+        chosen.append((p_idx, s_idx, sent))
+        used_paras.add(p_idx)
+        if len(chosen) >= max_sentences:
+            break
+
+    if len(chosen) < max_sentences:
+        for _sc, p_idx, s_idx, sent in scored_sorted:
+            if any(sent == existing[2] for existing in chosen):
+                continue
+            chosen.append((p_idx, s_idx, sent))
+            if len(chosen) >= max_sentences:
+                break
+
+    chosen.sort(key=lambda x: (x[0], x[1]))
+    return [item[2] for item in chosen]
+
 
 def _first_sentence(text: str) -> str:
-    cleaned = " ".join(text.split()).strip()
-    if not cleaned:
-        return ""
-    match = re.search(r"^(.+?[.!?])(\s|\$)", cleaned)
-    return match.group(1).strip() if match else cleaned[:220].strip()
+    best = _extract_best_sentences(text, max_sentences=1)
+    if best:
+        return best[0][:260].strip()
+    fallback = " ".join(text.split()).strip()
+    return fallback[:260].strip()
 
 
 def _strip_code_fences(raw: str) -> str:
@@ -166,17 +278,22 @@ def _extract_glossary_fallback(blocks: list[NoteBlock]) -> list[GlossaryEntry]:
     seen_terms: set[str] = set()
 
     pattern = re.compile(
-        r"\b([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\-/ ]{1,36}?)\s+(?:es|son|consiste en|se define como|representa)\s+([^.;\n]{12,180})",
+        r"\b([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\-/ ]{1,34}?)\s+(?:es|son|consiste en|se define como|representa)\s+([^.;\n]{14,180})",
     )
 
     for block in blocks:
         for match in pattern.finditer(block.content):
             term = match.group(1).strip()
-            definition = match.group(2).strip()
-            key = term.lower()
-            if key in seen_terms or len(term.split()) > 5:
+            definition = match.group(2).strip(" .")
+            lower_term = term.lower()
+            if (
+                lower_term in seen_terms
+                or len(term.split()) > 4
+                or any(lower_term.startswith(pref) for pref in _BAD_TERM_PREFIXES)
+                or not _is_meaningful_sentence(definition)
+            ):
                 continue
-            seen_terms.add(key)
+            seen_terms.add(lower_term)
             entries.append(
                 GlossaryEntry(
                     term=term,
@@ -188,109 +305,140 @@ def _extract_glossary_fallback(blocks: list[NoteBlock]) -> list[GlossaryEntry]:
                 return entries
 
     if not entries and blocks:
-        entries.append(
-            GlossaryEntry(
-                term=blocks[0].heading,
-                definition=_first_sentence(blocks[0].content)
-                or "Concepto presente en el bloque inicial del temario.",
-                example=None,
+        lead = _first_sentence(blocks[0].content)
+        if lead:
+            entries.append(
+                GlossaryEntry(
+                    term=blocks[0].heading,
+                    definition=lead,
+                    example=None,
+                )
             )
-        )
 
     return entries
 
 
 def _build_fallback_quiz(sections: list[StudySection], glossary: list[GlossaryEntry]) -> list[QuizQuestion]:
     questions: list[QuizQuestion] = []
-    for sec in sections[:3]:
-        questions.append(
-            QuizQuestion(
-                question=f"¿Qué idea central recoge el apartado «{sec.heading}»?",
-                hint=f"Revisa la lectura de «{sec.heading}».",
-                answer=sec.body,
-            )
-        )
+
     for item in glossary[:2]:
-        if len(questions) >= 4:
-            break
-        questions.append(
-            QuizQuestion(
-                question=f"Según los apuntes, ¿qué es «{item.term}»?",
-                hint="Consulta el glosario de conceptos clave.",
-                answer=item.definition,
+        if _is_meaningful_sentence(item.definition):
+            questions.append(
+                QuizQuestion(
+                    question=f"Según el texto, ¿qué es o en qué consiste «{item.term}»?",
+                    hint="Revisa el glosario de conceptos clave o la síntesis principal.",
+                    answer=item.definition,
+                )
             )
-        )
+
+    for sec in sections:
+        if len(questions) >= 5:
+            break
+        if _is_meaningful_sentence(sec.body) and not sec.body.endswith(":"):
+            questions.append(
+                QuizQuestion(
+                    question=f"¿Qué idea clave se desarrolla en «{sec.heading}»?",
+                    hint=f"Consulta el apartado «{sec.heading}».",
+                    answer=sec.body,
+                )
+            )
+
     return questions
 
 
-def _synthesize_fallback(title: str | None, blocks: list[NoteBlock]) -> dict:
+def _build_sections_from_single_block(block: NoteBlock) -> list[StudySection]:
+    para_sents = _split_paragraphs_and_sentences(block.content)
+    if len(para_sents) <= 1:
+        best = _extract_best_sentences(block.content, max_sentences=3)
+        body = " ".join(best) if best else _first_sentence(block.content)
+        return [StudySection(heading=block.heading, body=body)]
+
+    # Agrupa los párrafos del documento continuo en 2 a 4 puntos temáticos para no repetir ni truncar
+    sections: list[StudySection] = []
+    step = max(1, (len(para_sents) + 2) // 3)
+    labels = [
+        "Contexto y problema detectado",
+        "Propuesta y funcionamiento",
+        "Beneficios y conclusión",
+        "Aspectos complementarios",
+    ]
+
+    for idx_group, start in enumerate(range(0, len(para_sents), step)):
+        group = para_sents[start : start + step]
+        group_text = "\n".join(" ".join(s_list) for s_list in group)
+        picked = _extract_best_sentences(group_text, max_sentences=2)
+        if not picked:
+            continue
+        heading = block.heading if idx_group == 0 and len(para_sents) <= 2 else labels[min(idx_group, len(labels) - 1)]
+        sections.append(StudySection(heading=heading, body=" ".join(picked)))
+
+    return sections or [StudySection(heading=block.heading, body=_first_sentence(block.content))]
+
+
+def _synthesize_fallback(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict:
     resolved_title = (title or "").strip() or (
-        blocks[0].heading if blocks else "Guía de estudio"
+        blocks[0].heading if blocks else "Resumen de estudio"
+    )
+
+    full_text = "\n\n".join(b.content for b in blocks)
+    overview_sents = _extract_best_sentences(full_text, max_sentences=4)
+    overview = (
+        " ".join(overview_sents)
+        if overview_sents
+        else "Resumen organizado a partir del contenido introducido, respetando las ideas y términos del material original."
     )
 
     sections: list[StudySection] = []
-    for block in blocks:
-        lead = _first_sentence(block.content)
-        body = lead if lead else block.content[:280].strip()
-        if block.previous_context and block.index > 0:
-            body = f"{body} (En continuidad con el apartado anterior.)"
-        sections.append(StudySection(heading=block.heading, body=body))
+    if len(blocks) == 1:
+        sections = _build_sections_from_single_block(blocks[0])
+    else:
+        for block in blocks:
+            picked = _extract_best_sentences(block.content, max_sentences=2)
+            body = " ".join(picked) if picked else _first_sentence(block.content)
+            sections.append(StudySection(heading=block.heading, body=body))
 
-    first_leads = [_first_sentence(b.content) for b in blocks[:2] if _first_sentence(b.content)]
-    overview = (
-        " ".join(first_leads)
-        if first_leads
-        else "Guía organizada a partir del contenido introducido, respetando el orden y los términos del material original."
-    )
-
-    glossary = _extract_glossary_fallback(blocks)
-    flow = [b.heading[:28] for b in blocks[:5]] if blocks else ["Lectura", "Repaso"]
+    glossary = _extract_glossary_fallback(blocks) if output_mode == "full" else []
+    flow = [s.heading[:28] for s in sections[:5]] if output_mode == "full" else []
 
     comparison: list[ComparisonRow] = []
-    if len(blocks) >= 2:
-        left_h = blocks[0].heading[:36]
-        right_h = blocks[1].heading[:36]
-        comparison.append(
-            ComparisonRow(
-                dimension="Idea principal",
-                left_label=left_h,
-                right_label=right_h,
-                left=_first_sentence(blocks[0].content)[:140],
-                right=_first_sentence(blocks[1].content)[:140],
+    if output_mode == "full":
+        if len(sections) >= 2:
+            left_h = sections[0].heading[:36]
+            right_h = sections[1].heading[:36]
+            comparison.append(
+                ComparisonRow(
+                    dimension="Idea central",
+                    left_label=left_h,
+                    right_label=right_h,
+                    left=sections[0].body[:150],
+                    right=sections[1].body[:150],
+                )
             )
-        )
-        comparison.append(
-            ComparisonRow(
-                dimension="Extensión del bloque",
-                left_label=left_h,
-                right_label=right_h,
-                left=f"{len(blocks[0].content.split())} palabras",
-                right=f"{len(blocks[1].content.split())} palabras",
+        elif len(blocks) == 1:
+            only_h = blocks[0].heading[:36]
+            comparison.append(
+                ComparisonRow(
+                    dimension="Síntesis principal",
+                    left_label=only_h,
+                    right_label="Punto de repaso",
+                    left=overview[:150],
+                    right="Contrasta las ideas clave con el texto original.",
+                )
             )
-        )
-    elif len(blocks) == 1:
-        only_h = blocks[0].heading[:36]
-        comparison.append(
-            ComparisonRow(
-                dimension="Síntesis inicial",
-                left_label=only_h,
-                right_label="Punto de repaso",
-                left=_first_sentence(blocks[0].content)[:140],
-                right="Revisa este apartado antes de avanzar.",
-            )
-        )
 
-    review_points: list[str] = [
-        f"Repasa los {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'} extraídos y comprueba cómo enlazan entre sí.",
-    ]
-    for sec in sections[:3]:
-        review_points.append(f"{sec.heading}: {sec.body}")
+    review_points: list[str] = []
+    if output_mode == "full":
+        for sec in sections[:4]:
+            if _is_meaningful_sentence(sec.body):
+                review_points.append(f"{sec.heading}: {sec.body}")
 
-    quiz = _build_fallback_quiz(sections, glossary)
+    quiz = _build_fallback_quiz(sections, glossary) if output_mode == "full" else []
+    mode_tag = "Resumen directo" if output_mode == "summary" else "Guía fiel al texto"
 
     return {
         "title": resolved_title,
-        "source_label": f"Guía fiel al texto · {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'}",
+        "source_label": f"{mode_tag} · {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'}",
+        "output_mode": output_mode,
         "blocks_count": len(blocks),
         "overview": overview,
         "sections": [s.model_dump() for s in sections],
@@ -302,7 +450,7 @@ def _synthesize_fallback(title: str | None, blocks: list[NoteBlock]) -> dict:
     }
 
 
-def _build_study_prompt(title: str | None, blocks: list[NoteBlock]) -> str:
+def _build_study_prompt(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> str:
     formatted_blocks: list[str] = []
     for block in blocks:
         ctx_line = f"Hilo previo: {block.previous_context}\n" if block.previous_context else ""
@@ -313,15 +461,27 @@ def _build_study_prompt(title: str | None, blocks: list[NoteBlock]) -> str:
     joined_notes = "\n\n".join(formatted_blocks)
     title_text = (title or "").strip() or "Propón un título claro y fiel al temario"
 
-    return f"""Título indicado: {title_text}
+    mode_instruction = (
+        "Modo solicitado: RESUMEN A SECAS. Centra el esfuerzo en un 'overview' completo y claro que recoja toda la esencia del documento, y desglosa en 'sections' los puntos principales bien sintetizados. Puedes dejar glossary, comparison, review_points y quiz vacíos."
+        if output_mode == "summary"
+        else "Modo solicitado: GUÍA COMPLETA. Genera tanto el resumen completo ('overview' y 'sections') como el glosario, esquema visual, puntos clave de repaso y preguntas de autoevaluación."
+    )
 
-Elabora una guía de estudio completa a partir de este material:
+    return f"""Título indicado: {title_text}
+{mode_instruction}
+
+Elabora el resultado a partir de este material:
 
 {joined_notes}
 """
 
 
-def _sanitize_ai_guide(parsed: dict, title: str | None, blocks: list[NoteBlock]) -> dict | None:
+def _sanitize_ai_guide(
+    parsed: dict,
+    title: str | None,
+    blocks: list[NoteBlock],
+    output_mode: str = "full",
+) -> dict | None:
     if not isinstance(parsed, dict):
         return None
 
@@ -341,89 +501,94 @@ def _sanitize_ai_guide(parsed: dict, title: str | None, blocks: list[NoteBlock])
         return None
 
     glossary: list[GlossaryEntry] = []
-    for g in (parsed.get("glossary") or []):
-        if not isinstance(g, dict):
-            continue
-        term = str(g.get("term") or "").strip()
-        definition = str(g.get("definition") or "").strip()
-        raw_example = g.get("example")
-        example = str(raw_example).strip() if isinstance(raw_example, str) and raw_example.strip() else None
-        if term and definition:
-            glossary.append(GlossaryEntry(term=term, definition=definition, example=example))
+    if output_mode == "full":
+        for g in (parsed.get("glossary") or []):
+            if not isinstance(g, dict):
+                continue
+            term = str(g.get("term") or "").strip()
+            definition = str(g.get("definition") or "").strip()
+            raw_example = g.get("example")
+            example = str(raw_example).strip() if isinstance(raw_example, str) and raw_example.strip() else None
+            if term and definition:
+                glossary.append(GlossaryEntry(term=term, definition=definition, example=example))
 
     fallback_left = blocks[0].heading[:36] if blocks else "Elemento A"
     fallback_right = blocks[1].heading[:36] if len(blocks) >= 2 else "Elemento B"
 
     comparison: list[ComparisonRow] = []
-    for c in (parsed.get("comparison") or []):
-        if not isinstance(c, dict):
-            continue
-        dimension = str(c.get("dimension") or "").strip()
-        left = str(c.get("left") or "").strip()
-        right = str(c.get("right") or "").strip()
-        left_label = str(c.get("left_label") or fallback_left).strip() or fallback_left
-        right_label = str(c.get("right_label") or fallback_right).strip() or fallback_right
-        if dimension and left and right:
-            comparison.append(
-                ComparisonRow(
-                    dimension=dimension,
-                    left_label=left_label,
-                    right_label=right_label,
-                    left=left,
-                    right=right,
+    if output_mode == "full":
+        for c in (parsed.get("comparison") or []):
+            if not isinstance(c, dict):
+                continue
+            dimension = str(c.get("dimension") or "").strip()
+            left = str(c.get("left") or "").strip()
+            right = str(c.get("right") or "").strip()
+            left_label = str(c.get("left_label") or fallback_left).strip() or fallback_left
+            right_label = str(c.get("right_label") or fallback_right).strip() or fallback_right
+            if dimension and left and right:
+                comparison.append(
+                    ComparisonRow(
+                        dimension=dimension,
+                        left_label=left_label,
+                        right_label=right_label,
+                        left=left,
+                        right=right,
+                    )
                 )
-            )
 
-    flow = [
-        str(item).strip()
-        for item in (parsed.get("flow") or [])
-        if isinstance(item, str) and item.strip()
-    ]
-    review_points = [
-        str(pt).strip()
-        for pt in (parsed.get("review_points") or [])
-        if isinstance(pt, str) and pt.strip()
-    ]
+    flow = (
+        [str(item).strip() for item in (parsed.get("flow") or []) if isinstance(item, str) and item.strip()]
+        if output_mode == "full"
+        else []
+    )
+    review_points = (
+        [str(pt).strip() for pt in (parsed.get("review_points") or []) if isinstance(pt, str) and pt.strip()]
+        if output_mode == "full"
+        else []
+    )
 
     quiz: list[QuizQuestion] = []
-    for item in (parsed.get("quiz") or []):
-        if not isinstance(item, dict):
-            continue
-        question = str(item.get("question") or "").strip()
-        answer = str(item.get("answer") or "").strip()
-        raw_hint = item.get("hint")
-        hint = str(raw_hint).strip() if isinstance(raw_hint, str) and raw_hint.strip() else None
-        if question and answer:
-            quiz.append(QuizQuestion(question=question, hint=hint, answer=answer))
+    if output_mode == "full":
+        for item in (parsed.get("quiz") or []):
+            if not isinstance(item, dict):
+                continue
+            question = str(item.get("question") or "").strip()
+            answer = str(item.get("answer") or "").strip()
+            raw_hint = item.get("hint")
+            hint = str(raw_hint).strip() if isinstance(raw_hint, str) and raw_hint.strip() else None
+            if question and answer:
+                quiz.append(QuizQuestion(question=question, hint=hint, answer=answer))
 
     resolved_title = (
         (title or "").strip()
         or str(parsed.get("title") or "").strip()
-        or (blocks[0].heading if blocks else "Guía de estudio")
+        or (blocks[0].heading if blocks else "Resumen de estudio")
     )
+    mode_tag = "Resumen con IA" if output_mode == "summary" else "Guía redactada con IA"
 
     return {
         "title": resolved_title,
-        "source_label": f"Guía redactada con IA · {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'}",
+        "source_label": f"{mode_tag} · {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'}",
+        "output_mode": output_mode,
         "blocks_count": len(blocks),
         "overview": overview,
         "sections": [sec.model_dump() for sec in sections],
         "glossary": [item.model_dump() for item in glossary],
-        "flow": flow or [b.heading[:28] for b in blocks[:5]],
+        "flow": flow or ([b.heading[:28] for b in blocks[:5]] if output_mode == "full" else []),
         "comparison": [row.model_dump() for row in comparison],
-        "review_points": review_points or [f"Repasa: {sec.heading}" for sec in sections[:3]],
-        "quiz": quiz or _build_fallback_quiz(sections, glossary),
+        "review_points": review_points or ([f"Repasa: {sec.heading}" for sec in sections[:3]] if output_mode == "full" else []),
+        "quiz": (quiz or _build_fallback_quiz(sections, glossary)) if output_mode == "full" else [],
     }
 
 
-def _call_gemini(title: str | None, blocks: list[NoteBlock]) -> dict | None:
+def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict | None:
     load_dotenv(ENV_PATH, override=True)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    endpoint = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent"
 
     request_body = {
         "systemInstruction": {
@@ -432,7 +597,7 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock]) -> dict | None:
         "contents": [
             {
                 "role": "user",
-                "parts": [{"text": _build_study_prompt(title, blocks)}],
+                "parts": [{"text": _build_study_prompt(title, blocks, output_mode)}],
             }
         ],
         "generationConfig": {
@@ -456,15 +621,14 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock]) -> dict | None:
 
         cleaned_json = _strip_code_fences(raw_text)
         parsed = json.loads(cleaned_json)
-        return _sanitize_ai_guide(parsed, title, blocks)
+        return _sanitize_ai_guide(parsed, title, blocks, output_mode)
     except Exception:
         return None
 
 
-def synthesize_study_guide(title: str | None, blocks: list[NoteBlock]) -> dict:
-    """Genera la guía de estudio con IA si hay clave configurada; si no, usa el respaldo fiel al texto."""
-    ai_guide = _call_gemini(title, blocks)
+def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict:
+    """Genera resumen directo o guía completa con IA si hay clave; si no, usa el motor local."""
+    ai_guide = _call_gemini(title, blocks, output_mode)
     if ai_guide is not None:
         return ai_guide
-    return _synthesize_fallback(title, blocks)
-
+    return _synthesize_fallback(title, blocks, output_mode)

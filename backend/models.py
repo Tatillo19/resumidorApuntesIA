@@ -1,9 +1,11 @@
-﻿from pydantic import BaseModel, Field
+﻿from typing import Literal
+from pydantic import BaseModel, Field
 
 
 class NoteInput(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     raw_notes: str = Field(..., min_length=1, max_length=2000000)
+    output_mode: Literal["summary", "full"] = "full"
 
 
 class GuideRenameInput(BaseModel):
@@ -44,6 +46,7 @@ class StudyGuideResponse(BaseModel):
     id: int
     title: str
     source_label: str
+    output_mode: Literal["summary", "full"] = "full"
     created_at: str
     blocks_count: int
     raw_notes: str = ""
@@ -62,4 +65,3 @@ class StudyGuideSummary(BaseModel):
     source_label: str
     created_at: str
     blocks_count: int
-
