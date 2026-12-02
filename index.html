@@ -1,0 +1,333 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IA Resumen Apuntes — Cuaderno y guía de estudio</title>
+  <meta
+    name="description"
+    content="Convierte apuntes extensos y temarios en una guía de estudio clara con visión general, resúmenes por apartados, glosario, esquemas y puntos de repaso."
+  />
+  <meta property="og:title" content="IA Resumen Apuntes — Cuaderno y guía de estudio" />
+  <meta
+    property="og:description"
+    content="Lee y repasa tus apuntes sin perder matices ni estructura. Pegado de texto, subida de archivos y ejemplo listo en un clic."
+  />
+  <meta property="og:type" content="website" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    :root {
+      --hue-base: 162;
+      --hue-shift: 0;
+      --hue: calc(var(--hue-base) + var(--hue-shift));
+      --surface-page: oklch(0.975 0.012 var(--hue));
+      --ink-primary: oklch(0.22 0.02 var(--hue));
+      --accent: oklch(0.45 0.11 var(--hue));
+      --border-hairline: oklch(0.86 0.015 var(--hue));
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --surface-page: oklch(0.16 0.014 var(--hue));
+        --ink-primary: oklch(0.93 0.012 var(--hue));
+        --accent: oklch(0.68 0.11 var(--hue));
+        --border-hairline: oklch(0.28 0.016 var(--hue));
+      }
+    }
+    html {
+      background-color: var(--surface-page);
+      color: var(--ink-primary);
+      scroll-behavior: smooth;
+    }
+    body {
+      margin: 0;
+      background-color: var(--surface-page);
+      color: var(--ink-primary);
+    }
+  </style>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#cuaderno">Saltar al cuaderno de estudio</a>
+
+  <header class="site-header" data-hue-offset="0">
+    <div class="container header-inner">
+      <a class="brand" href="#cuaderno" aria-label="IA Resumen Apuntes, inicio">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">IA Resumen Apuntes</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Navegación principal">
+        <a href="#cuaderno">Cuaderno</a>
+        <a href="#guia">Guía</a>
+        <a href="#metodologia">Método</a>
+        <a href="#casos">Casos de uso</a>
+        <a href="#inicio">Empezar</a>
+      </nav>
+
+      <button
+        type="button"
+        id="theme-toggle"
+        class="theme-btn"
+        aria-pressed="false"
+        aria-label="Cambiar entre modo claro y oscuro"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.5" />
+          <path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" />
+        </svg>
+        <span id="theme-label">Oscuro</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="cuaderno" class="section hero-section" data-hue-offset="0" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero-intro reveal">
+          <p class="kicker">Cuaderno de lectura y repaso</p>
+          <h1 id="hero-title" class="hero-title">Apuntes largos, ordenados con calma para estudiar mejor.</h1>
+          <p class="hero-lead">
+            Reúne tus notas de clase, temarios o documentos extensos en una guía clara. Conserva la estructura del texto sin rellenos ni datos inventados.
+          </p>
+        </div>
+
+        <div class="workbench reveal">
+          <div class="input-column">
+            <div class="panel-top">
+              <span class="step-tag">01 · Material de partida</span>
+              <div class="panel-actions-inline">
+                <button type="button" id="load-example-btn" class="btn btn-quiet">
+                  Cargar ejemplo
+                </button>
+                <span id="word-count" class="word-counter">0 palabras</span>
+              </div>
+            </div>
+
+            <div class="mode-tabs" role="tablist" aria-label="Cómo introducir tus apuntes">
+              <button
+                type="button"
+                role="tab"
+                id="tab-paste"
+                class="tab-trigger is-active"
+                aria-selected="true"
+                aria-controls="panel-paste"
+              >
+                Pegar texto
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-file"
+                class="tab-trigger"
+                aria-selected="false"
+                aria-controls="panel-file"
+              >
+                Subir archivo
+              </button>
+            </div>
+
+            <div id="panel-paste" class="tab-panel" role="tabpanel" aria-labelledby="tab-paste">
+              <label for="topic-title" class="field-label">Título del tema o asignatura</label>
+              <input
+                type="text"
+                id="topic-title"
+                class="field-input"
+                placeholder="Ej. Sistemas operativos — Procesos y planificación"
+              />
+
+              <label for="notes-input" class="field-label">Tus apuntes o temario</label>
+              <textarea
+                id="notes-input"
+                class="field-textarea"
+                rows="12"
+                placeholder="Pega aquí tus apuntes o esquema de estudio..."
+              ></textarea>
+            </div>
+
+            <div id="panel-file" class="tab-panel" role="tabpanel" aria-labelledby="tab-file" hidden>
+              <label for="file-input" id="dropzone" class="dropzone">
+                <input type="file" id="file-input" accept=".txt,.md,text/plain,text/markdown" hidden />
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                  <path d="M12 16V4M12 4l-4 4M12 4l4 4" />
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+                <span class="dropzone-primary">Elige o arrastra un archivo .txt o .md</span>
+                <span class="dropzone-secondary">El contenido se cargará en el editor para revisarlo</span>
+                <span id="file-badge" class="file-badge" hidden></span>
+              </label>
+            </div>
+
+            <div id="status-message" class="status-note" role="status" aria-live="polite" hidden></div>
+
+            <div class="input-footer">
+              <button type="button" id="clear-btn" class="btn btn-ghost">Vaciar</button>
+              <button type="button" id="build-guide-btn" class="btn btn-accent">
+                Organizar guía
+              </button>
+            </div>
+
+            <div class="saved-shelf" aria-labelledby="saved-heading">
+              <div class="saved-header">
+                <h3 id="saved-heading" class="saved-title">Guías guardadas</h3>
+                <button type="button" id="refresh-guides-btn" class="btn btn-quiet">Actualizar</button>
+              </div>
+              <ul id="saved-guides-list" class="saved-list">
+                <li class="saved-empty">Cargando guías...</li>
+              </ul>
+            </div>
+          </div>
+
+          <aside id="guia" class="guide-column" data-hue-offset="16" aria-labelledby="guide-heading">
+            <div class="guide-spine" aria-hidden="true"></div>
+            <div class="guide-body">
+              <div class="guide-toolbar">
+                <div>
+                  <span class="step-tag">02 · Guía de estudio</span>
+                  <h2 id="guide-heading" class="guide-heading">Cuaderno estructurado</h2>
+                </div>
+                <div class="export-group">
+                  <button type="button" id="copy-btn" class="btn btn-outline btn-sm">
+                    Copiar
+                  </button>
+                  <button type="button" id="download-btn" class="btn btn-outline btn-sm">
+                    Descargar .md
+                  </button>
+                </div>
+              </div>
+
+              <div id="guide-output" class="guide-content"></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="metodologia" class="section editorial-section" data-hue-offset="22" aria-labelledby="method-title">
+      <div class="container asymmetric-grid">
+        <div class="asymmetric-lead reveal">
+          <p class="kicker">Metodología de lectura</p>
+          <h2 id="method-title" class="section-title">Fidelidad al texto original antes que adornos.</h2>
+          <p class="section-copy">
+            Un buen repaso no inventa lo que no está escrito ni aplana los matices de una clase. Dividimos el material por bloques y conservamos el hilo de cada apartado para que el resumen acompañe al temario real.
+          </p>
+          <figure class="media-frame">
+            <div class="aspect-box" role="img" aria-label="Esquema editorial de un cuaderno dividido en bloques de lectura, glosario y puntos de repaso">
+              <span class="aspect-caption">Estructura por bloques · Lectura continua sin ruido</span>
+            </div>
+          </figure>
+        </div>
+
+        <ol class="numbered-list reveal">
+          <li class="numbered-item">
+            <span class="item-index">01</span>
+            <div>
+              <h3>Lectura por apartados con contexto</h3>
+              <p>Cada sección se analiza manteniendo la relación con lo que viene antes y después, evitando cortes bruscos en temarios largos.</p>
+            </div>
+          </li>
+          <li class="numbered-item">
+            <span class="item-index">02</span>
+            <div>
+              <h3>Glosario directo y ejemplos breves</h3>
+              <p>Los términos centrales quedan reunidos en un mismo lugar con explicaciones llanas y ejemplos útiles cuando aclaran el concepto.</p>
+            </div>
+          </li>
+          <li class="numbered-item">
+            <span class="item-index">03</span>
+            <div>
+              <h3>Esquemas y puntos críticos de examen</h3>
+              <p>Un recorrido visual y un cierre con ideas esenciales y posibles confusiones ayudan a fijar lo importante en los últimos repasos.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="casos" class="section editorial-section" data-hue-offset="-18" aria-labelledby="cases-title">
+      <div class="container">
+        <div class="section-header reveal">
+          <p class="kicker">Casos de uso</p>
+          <h2 id="cases-title" class="section-title">Pensado para sesiones reales de estudio.</h2>
+        </div>
+
+        <div class="cases-layout reveal">
+          <blockquote class="case-quote case-quote-featured">
+            <p>
+              «Al preparar economía pública tenía más de cuarenta páginas de notas dispersas. Tener los apartados ordenados y el glosario separado me ahorró rehacer resúmenes desde cero.»
+            </p>
+            <footer>
+              <strong>Lucía Navarro</strong>
+              <span>Grado en Economía · Repaso de convocatoria</span>
+            </footer>
+          </blockquote>
+
+          <div class="case-stack">
+            <blockquote class="case-quote">
+              <p>
+                «En oposiciones los matices entre conceptos importan mucho. Ver las diferencias en un cuadro claro me ayuda a no mezclar procedimientos parecidos.»
+              </p>
+              <footer>
+                <strong>David Morales</strong>
+                <span>Preparación de oposiciones · Temario jurídico</span>
+              </footer>
+            </blockquote>
+
+            <blockquote class="case-quote">
+              <p>
+                «Lo uso para condensar documentación técnica extensa antes de una reunión de arquitectura. Lenguaje directo, sin relleno ni distracciones.»
+              </p>
+              <footer>
+                <strong>Marta Beltrán</strong>
+                <span>Ingeniería de software · Documentación técnica</span>
+              </footer>
+            </blockquote>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="inicio" class="section closing-section" data-hue-offset="-26" aria-labelledby="start-title">
+      <div class="container closing-grid">
+        <div class="closing-main reveal">
+          <p class="kicker">Inicio rápido y contacto</p>
+          <h2 id="start-title" class="section-title">Empieza con el apunte que tengas hoy sobre la mesa.</h2>
+          <p class="section-copy">
+            Carga el ejemplo incluido para probar el formato o pega tus propias notas en el cuaderno superior. Si quieres sugerir mejoras o reportar algún detalle de lectura, escríbenos.
+          </p>
+          <div class="closing-actions">
+            <a href="#cuaderno" id="focus-notes-link" class="btn btn-accent">Ir al cuaderno</a>
+            <a href="mailto:hola@iaresumenapuntes.ejemplo" class="btn btn-outline">Enviar comentario</a>
+          </div>
+        </div>
+
+        <aside class="closing-meta reveal" aria-label="Notas de uso">
+          <div class="meta-row">
+            <span class="meta-label">Formato de salida</span>
+            <p>Lectura en pantalla, copia rápida y exportación en Markdown (.md).</p>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Ritmo de estudio</span>
+            <p>Tipografía serena, ancho de línea cómodo y contraste cuidado para sesiones largas.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" data-hue-offset="-26">
+    <div class="container footer-inner">
+      <span class="footer-brand">IA Resumen Apuntes</span>
+      <p class="footer-note">Cuaderno de estudio editorial · Enfoque fiel al texto fuente.</p>
+    </div>
+  </footer>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

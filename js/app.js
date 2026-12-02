@@ -1,0 +1,539 @@
+﻿const API_BASE = "http://127.0.0.1:8000";
+
+const SAMPLE_GUIDE = {
+  title: "Sistemas operativos: procesos, hilos y planificación de CPU",
+  sourceLabel: "Ejemplo de estudio · Estructura de guía",
+  rawNotes: `1. Concepto de proceso y bloque de control (PCB)
+Un proceso es un programa en ejecución que dispone de su propio espacio de direcciones, registros, pila y recursos asignados. El sistema operativo lo gestiona mediante el PCB (Process Control Block), donde guarda su identificador, estado actual y contexto de ejecución.
+
+2. Hilos (threads) dentro de un proceso
+Un hilo es la unidad básica de utilización de CPU dentro de un proceso. Varios hilos de un mismo proceso comparten el código, los datos globales y los archivos abiertos, pero cada uno mantiene su propia pila, contador de programa y registros.
+
+3. Estados y planificación a corto plazo
+Los procesos transitan entre estados como nuevo, listo, en ejecución, bloqueado y terminado. El planificador a corto plazo decide qué proceso listo pasa a CPU según criterios como el tiempo de respuesta, el rendimiento y la equidad.`,
+  overview:
+    "Este tema explica cómo el sistema operativo organiza la ejecución concurrente de programas mediante procesos e hilos y cómo asigna la CPU. La idea central es separar la propiedad de recursos del flujo de ejecución para equilibrar eficiencia y respuesta.",
+  sections: [
+    {
+      heading: "1. Proceso y bloque de control (PCB)",
+      body: "Un proceso representa un programa activo con espacio de direcciones y recursos propios. Para suspenderlo y reanudarlo con precisión, el sistema operativo registra su estado y contexto en el PCB."
+    },
+    {
+      heading: "2. Hilos dentro de un proceso",
+      body: "Los hilos permiten ejecutar tareas concurrentes compartiendo memoria y archivos del proceso, reduciendo el coste frente a crear procesos separados y conservando pila y registros propios."
+    },
+    {
+      heading: "3. Estados y planificación de CPU",
+      body: "A lo largo de su ciclo de vida, un proceso pasa por estados como nuevo, listo, en ejecución, bloqueado o terminado. El planificador a corto plazo elige qué proceso listo toma la CPU."
+    }
+  ],
+  glossary: [
+    {
+      term: "Proceso",
+      definition: "Programa en ejecución con espacio de direcciones, contexto y recursos asignados.",
+      example: "Un navegador y un editor de texto activos funcionan como procesos distintos."
+    },
+    {
+      term: "PCB",
+      definition: "Estructura del sistema operativo que conserva el estado y contexto de un proceso.",
+      example: "Permite retomar la ejecución en el punto exacto tras un cambio de contexto."
+    },
+    {
+      term: "Hilo",
+      definition: "Unidad de ejecución dentro de un proceso que comparte memoria pero tiene pila propia.",
+      example: "Un hilo descarga datos en segundo plano mientras otro responde a la interfaz."
+    }
+  ],
+  flow: ["Programa", "Proceso (PCB)", "Listo", "CPU", "Bloqueado / Terminado"],
+  comparison: [
+    {
+      dimension: "Memoria y recursos",
+      left_label: "Proceso",
+      right_label: "Hilo",
+      left: "Espacio propio y aislado",
+      right: "Comparte código, datos y archivos del proceso"
+    },
+    {
+      dimension: "Contexto propio",
+      left_label: "Proceso",
+      right_label: "Hilo",
+      left: "PCB completo",
+      right: "Contador de programa, registros y pila"
+    }
+  ],
+  reviewPoints: [
+    "Distingue entre poseer recursos (proceso) y ejecutar instrucciones (hilo).",
+    "Un proceso en estado bloqueado espera un evento y no entra en el reparto de CPU hasta que este ocurre.",
+    "Revisa los criterios de planificación (respuesta, rendimiento y equidad) según el contexto del temario."
+  ]
+};
+
+const state = {
+  guide: structuredClone(SAMPLE_GUIDE),
+  savedGuides: [],
+  busy: false
+};
+
+const els = {
+  themeToggle: document.getElementById("theme-toggle"),
+  themeLabel: document.getElementById("theme-label"),
+  loadExampleBtn: document.getElementById("load-example-btn"),
+  wordCount: document.getElementById("word-count"),
+  tabPaste: document.getElementById("tab-paste"),
+  tabFile: document.getElementById("tab-file"),
+  panelPaste: document.getElementById("panel-paste"),
+  panelFile: document.getElementById("panel-file"),
+  topicTitle: document.getElementById("topic-title"),
+  notesInput: document.getElementById("notes-input"),
+  fileInput: document.getElementById("file-input"),
+  dropzone: document.getElementById("dropzone"),
+  fileBadge: document.getElementById("file-badge"),
+  statusMessage: document.getElementById("status-message"),
+  clearBtn: document.getElementById("clear-btn"),
+  buildGuideBtn: document.getElementById("build-guide-btn"),
+  refreshGuidesBtn: document.getElementById("refresh-guides-btn"),
+  savedGuidesList: document.getElementById("saved-guides-list"),
+  copyBtn: document.getElementById("copy-btn"),
+  downloadBtn: document.getElementById("download-btn"),
+  guideOutput: document.getElementById("guide-output"),
+  focusNotesLink: document.getElementById("focus-notes-link")
+};
+
+function escapeText(value) {
+  const span = document.createElement("span");
+  span.textContent = value ?? "";
+  return span.innerHTML;
+}
+
+function setStatus(text, kind = "info") {
+  els.statusMessage.textContent = text;
+  els.statusMessage.className = `status-note is-${kind}`;
+  els.statusMessage.hidden = false;
+}
+
+function clearStatus() {
+  els.statusMessage.hidden = true;
+  els.statusMessage.textContent = "";
+}
+
+function setBusy(isBusy) {
+  state.busy = isBusy;
+  els.buildGuideBtn.disabled = isBusy;
+  els.refreshGuidesBtn.disabled = isBusy;
+  els.buildGuideBtn.textContent = isBusy ? "Organizando..." : "Organizar guía";
+}
+
+function updateWordCounter() {
+  const words = els.notesInput.value.trim() ? els.notesInput.value.trim().split(/\s+/).length : 0;
+  els.wordCount.textContent = `${words} ${words === 1 ? "palabra" : "palabras"}`;
+}
+
+function switchInputTab(mode) {
+  const pasteActive = mode === "paste";
+  els.tabPaste.classList.toggle("is-active", pasteActive);
+  els.tabPaste.setAttribute("aria-selected", String(pasteActive));
+  els.tabFile.classList.toggle("is-active", !pasteActive);
+  els.tabFile.setAttribute("aria-selected", String(!pasteActive));
+  els.panelPaste.hidden = !pasteActive;
+  els.panelFile.hidden = pasteActive;
+  clearStatus();
+}
+
+function renderSavedGuides() {
+  if (!state.savedGuides.length) {
+    els.savedGuidesList.innerHTML =
+      '<li class="saved-empty">Aún no hay guías guardadas. Organiza un apunte para conservarlo.</li>';
+    return;
+  }
+
+  els.savedGuidesList.innerHTML = state.savedGuides
+    .map((item) => {
+      const blocksText = `${item.blocks_count} ${item.blocks_count === 1 ? "bloque" : "bloques"}`;
+      return `
+        <li>
+          <button type="button" class="saved-item-btn" data-guide-id="${escapeText(String(item.id))}">
+            <span class="saved-item-name">${escapeText(item.title)}</span>
+            <span class="saved-item-meta">${escapeText(blocksText)}</span>
+          </button>
+        </li>
+      `;
+    })
+    .join("");
+}
+
+function renderGuide(guide) {
+  const sectionsMarkup = (guide.sections || [])
+    .map(
+      (sec) => `
+      <article class="topic-entry">
+        <h4>${escapeText(sec.heading)}</h4>
+        <p>${escapeText(sec.body)}</p>
+      </article>
+    `
+    )
+    .join("");
+
+  const glossaryMarkup = (guide.glossary || [])
+    .map(
+      (item) => `
+      <div class="glossary-card">
+        <dt>${escapeText(item.term)}</dt>
+        <dd>${escapeText(item.definition)}</dd>
+        ${item.example ? `<dd class="example-line">Ejemplo: ${escapeText(item.example)}</dd>` : ""}
+      </div>
+    `
+    )
+    .join("");
+
+  const flowList = guide.flow || [];
+  const flowMarkup = flowList
+    .map(
+      (step, i) => `
+      <span class="flow-step">${escapeText(step)}</span>
+      ${i < flowList.length - 1 ? '<span class="flow-sep" aria-hidden="true">→</span>' : ""}
+    `
+    )
+    .join("");
+
+  const comparisonRows = guide.comparison || [];
+  const firstRow = comparisonRows[0] || {};
+  const colLeft = firstRow.left_label || "Apartado inicial";
+  const colRight = firstRow.right_label || "Apartado siguiente";
+
+  const rowsMarkup = comparisonRows
+    .map(
+      (row) => `
+      <tr>
+        <td><strong>${escapeText(row.dimension)}</strong></td>
+        <td>${escapeText(row.left)}</td>
+        <td>${escapeText(row.right)}</td>
+      </tr>
+    `
+    )
+    .join("");
+
+  const pointsMarkup = (guide.review_points || guide.reviewPoints || [])
+    .map((pt) => `<li>${escapeText(pt)}</li>`)
+    .join("");
+
+  els.guideOutput.innerHTML = `
+    <div class="guide-header-block">
+      <p class="guide-meta-line">${escapeText(guide.source_label || guide.sourceLabel || "Guía de estudio")}</p>
+      <h3 class="guide-doc-title">${escapeText(guide.title)}</h3>
+    </div>
+
+    <div class="guide-block">
+      <h3>Visión general</h3>
+      <p class="guide-prose">${escapeText(guide.overview)}</p>
+    </div>
+
+    <div class="guide-block">
+      <h3>Resumen por apartados</h3>
+      ${sectionsMarkup}
+    </div>
+
+    <div class="guide-block">
+      <h3>Glosario de conceptos clave</h3>
+      <dl class="glossary-list">${glossaryMarkup}</dl>
+    </div>
+
+    <div class="guide-block">
+      <h3>Esquema visual</h3>
+      <div class="scheme-box">
+        <div class="flow-track" aria-label="Secuencia del tema">${flowMarkup}</div>
+        <div class="table-scroll">
+          <table class="scheme-table">
+            <thead>
+              <tr>
+                <th>Aspecto</th>
+                <th>${escapeText(colLeft)}</th>
+                <th>${escapeText(colRight)}</th>
+              </tr>
+            </thead>
+            <tbody>${rowsMarkup}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="guide-block">
+      <h3>Puntos clave para repasar</h3>
+      <ul class="review-points">${pointsMarkup}</ul>
+    </div>
+  `;
+}
+
+async function fetchSavedGuides() {
+  try {
+    const res = await fetch(`${API_BASE}/api/guides`);
+    if (!res.ok) {
+      throw new Error("No se pudo obtener el listado de guías.");
+    }
+    state.savedGuides = await res.json();
+    renderSavedGuides();
+  } catch {
+    els.savedGuidesList.innerHTML =
+      '<li class="saved-empty">Conecta el servidor local en el puerto 8000 para ver guías guardadas.</li>';
+  }
+}
+
+async function openSavedGuide(guideId) {
+  try {
+    const res = await fetch(`${API_BASE}/api/guides/${encodeURIComponent(guideId)}`);
+    if (!res.ok) {
+      throw new Error("No se pudo abrir la guía.");
+    }
+    const loaded = await res.json();
+    state.guide = loaded;
+    renderGuide(state.guide);
+    setStatus(`Guía «${loaded.title}» cargada desde el cuaderno guardado.`, "info");
+  } catch {
+    setStatus("No se ha podido reabrir esa guía guardada.", "error");
+  }
+}
+
+async function buildGuideFromNotes() {
+  if (state.busy) return;
+  const raw = els.notesInput.value.trim();
+  if (!raw) {
+    setStatus("Escribe o pega algún apunte, o pulsa «Cargar ejemplo» para probar.", "error");
+    return;
+  }
+
+  setBusy(true);
+  clearStatus();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/guides`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: els.topicTitle.value.trim() || null,
+        raw_notes: raw
+      })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "No se pudo organizar la guía.");
+    }
+
+    const created = await res.json();
+    state.guide = created;
+    renderGuide(state.guide);
+    await fetchSavedGuides();
+    setStatus("Guía organizada y guardada en tu cuaderno.", "info");
+  } catch (err) {
+    const msg =
+      err instanceof TypeError
+        ? "No se pudo conectar con el servicio local (127.0.0.1:8000). Comprueba que está activo."
+        : err.message;
+    setStatus(msg, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+function loadExample() {
+  els.topicTitle.value = SAMPLE_GUIDE.title;
+  els.notesInput.value = SAMPLE_GUIDE.rawNotes;
+  state.guide = structuredClone(SAMPLE_GUIDE);
+  switchInputTab("paste");
+  updateWordCounter();
+  renderGuide(state.guide);
+  setStatus("Ejemplo cargado. Pulsa «Organizar guía» para guardarlo en tu cuaderno.", "info");
+}
+
+function clearForm() {
+  els.topicTitle.value = "";
+  els.notesInput.value = "";
+  els.fileInput.value = "";
+  els.fileBadge.hidden = true;
+  els.fileBadge.textContent = "";
+  updateWordCounter();
+  clearStatus();
+}
+
+function handleFile(file) {
+  if (!file) return;
+  if (!/\.(txt|md)$/i.test(file.name)) {
+    setStatus("Por ahora se admiten archivos en formato .txt o .md.", "error");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const text = typeof ev.target?.result === "string" ? ev.target.result : "";
+    els.notesInput.value = text;
+    if (!els.topicTitle.value.trim()) {
+      els.topicTitle.value = file.name.replace(/\.(txt|md)$/i, "");
+    }
+    els.fileBadge.textContent = file.name;
+    els.fileBadge.hidden = false;
+    switchInputTab("paste");
+    updateWordCounter();
+    setStatus(`Archivo «${file.name}» cargado en el editor.`, "info");
+  };
+  reader.onerror = () => {
+    setStatus("No se ha podido leer el archivo seleccionado.", "error");
+  };
+  reader.readAsText(file, "UTF-8");
+}
+
+function guideAsMarkdown(guide) {
+  const out = [`# ${guide.title}`, "", "## Visión general", guide.overview, "", "## Resumen por apartados"];
+  (guide.sections || []).forEach((s) => {
+    out.push(`### ${s.heading}`, s.body, "");
+  });
+  out.push("## Glosario de conceptos clave");
+  (guide.glossary || []).forEach((g) => {
+    out.push(`- **${g.term}:** ${g.definition}${g.example ? ` — Ejemplo: ${g.example}` : ""}`);
+  });
+  out.push("", "## Puntos clave para repasar");
+  (guide.review_points || guide.reviewPoints || []).forEach((p) => {
+    out.push(`- ${p}`);
+  });
+  return out.join("\n");
+}
+
+async function copyGuideText() {
+  try {
+    await navigator.clipboard.writeText(guideAsMarkdown(state.guide));
+    setStatus("Guía copiada al portapapeles.", "info");
+  } catch {
+    setStatus("No se pudo copiar automáticamente; puedes descargar el archivo .md.", "error");
+  }
+}
+
+function downloadGuideFile() {
+  const md = guideAsMarkdown(state.guide);
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const slug = (state.guide.title || "guia-estudio")
+    .toLowerCase()
+    .replace(/[^a-z0-9áéíóúñ]+/gi, "-")
+    .replace(/^-|-$/g, "");
+  a.href = url;
+  a.download = `${slug || "guia-estudio"}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  setStatus("Archivo Markdown descargado.", "info");
+}
+
+function getEffectiveDark() {
+  const explicit = document.documentElement.getAttribute("data-theme");
+  if (explicit === "dark") return true;
+  if (explicit === "light") return false;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+function syncThemeButton() {
+  const isDark = getEffectiveDark();
+  els.themeToggle.setAttribute("aria-pressed", String(isDark));
+  els.themeLabel.textContent = isDark ? "Claro" : "Oscuro";
+}
+
+function toggleTheme() {
+  const nextDark = !getEffectiveDark();
+  document.documentElement.setAttribute("data-theme", nextDark ? "dark" : "light");
+  syncThemeButton();
+}
+
+function initSectionHueShift() {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const sections = Array.from(document.querySelectorAll("[data-hue-offset]"));
+  if (!sections.length || reducedMotion || !("IntersectionObserver" in window)) {
+    return;
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (visible.length > 0) {
+        const shift = Number(visible[0].target.getAttribute("data-hue-offset")) || 0;
+        document.documentElement.style.setProperty("--hue-shift", String(shift));
+      }
+    },
+    { threshold: [0.25, 0.5, 0.75] }
+  );
+
+  sections.forEach((sec) => observer.observe(sec));
+}
+
+function initScrollReveal() {
+  const items = Array.from(document.querySelectorAll(".reveal"));
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (reducedMotion || !("IntersectionObserver" in window)) {
+    items.forEach((el) => el.classList.add("is-visible"));
+    return;
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12 }
+  );
+
+  items.forEach((el) => observer.observe(el));
+}
+
+els.themeToggle.addEventListener("click", toggleTheme);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeButton);
+
+els.tabPaste.addEventListener("click", () => switchInputTab("paste"));
+els.tabFile.addEventListener("click", () => switchInputTab("file"));
+els.notesInput.addEventListener("input", updateWordCounter);
+els.loadExampleBtn.addEventListener("click", loadExample);
+els.clearBtn.addEventListener("click", clearForm);
+els.buildGuideBtn.addEventListener("click", buildGuideFromNotes);
+els.refreshGuidesBtn.addEventListener("click", fetchSavedGuides);
+els.copyBtn.addEventListener("click", copyGuideText);
+els.downloadBtn.addEventListener("click", downloadGuideFile);
+
+els.savedGuidesList.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-guide-id]");
+  if (!btn) return;
+  openSavedGuide(btn.getAttribute("data-guide-id"));
+});
+
+els.focusNotesLink.addEventListener("click", () => {
+  window.setTimeout(() => els.notesInput.focus(), 250);
+});
+
+els.fileInput.addEventListener("change", (e) => {
+  handleFile(e.target.files?.[0]);
+});
+
+els.dropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  els.dropzone.classList.add("is-dragover");
+});
+
+els.dropzone.addEventListener("dragleave", () => {
+  els.dropzone.classList.remove("is-dragover");
+});
+
+els.dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  els.dropzone.classList.remove("is-dragover");
+  handleFile(e.dataTransfer?.files?.[0]);
+});
+
+syncThemeButton();
+updateWordCounter();
+renderGuide(state.guide);
+fetchSavedGuides();
+initSectionHueShift();
+initScrollReveal();

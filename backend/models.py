@@ -1,0 +1,47 @@
+﻿from pydantic import BaseModel, Field
+
+
+class NoteInput(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    raw_notes: str = Field(..., min_length=1, max_length=250000)
+
+
+class StudySection(BaseModel):
+    heading: str
+    body: str
+
+
+class GlossaryEntry(BaseModel):
+    term: str
+    definition: str
+    example: str | None = None
+
+
+class ComparisonRow(BaseModel):
+    dimension: str
+    left_label: str = "Elemento A"
+    right_label: str = "Elemento B"
+    left: str
+    right: str
+
+
+class StudyGuideResponse(BaseModel):
+    id: int
+    title: str
+    source_label: str
+    created_at: str
+    blocks_count: int
+    overview: str
+    sections: list[StudySection]
+    glossary: list[GlossaryEntry]
+    flow: list[str]
+    comparison: list[ComparisonRow]
+    review_points: list[str]
+
+
+class StudyGuideSummary(BaseModel):
+    id: int
+    title: str
+    source_label: str
+    created_at: str
+    blocks_count: int
