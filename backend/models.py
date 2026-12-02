@@ -3,7 +3,7 @@
 
 class NoteInput(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    raw_notes: str = Field(..., min_length=1, max_length=250000)
+    raw_notes: str = Field(..., min_length=1, max_length=2000000)
 
 
 class GuideRenameInput(BaseModel):
@@ -62,3 +62,4 @@ class StudyGuideSummary(BaseModel):
     source_label: str
     created_at: str
     blocks_count: int
+

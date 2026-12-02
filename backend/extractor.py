@@ -70,3 +70,4 @@ def extract_text_from_upload(filename: str, content_bytes: bytes) -> tuple[str, 
         return cleaned, suggested_title
 
     raise ValueError("Formato no compatible. Usa archivos .txt, .md, .pdf o .docx.")
+
