@@ -81,7 +81,7 @@ Los procesos transitan entre estados como nuevo, listo, en ejecución, bloqueado
 };
 
 const state = {
-  guide: structuredClone(SAMPLE_GUIDE),
+  guide: null,
   savedGuides: [],
   selectedFile: null,
   searchQuery: "",
@@ -91,6 +91,12 @@ const state = {
 const els = {
   themeToggle: document.getElementById("theme-toggle"),
   themeLabel: document.getElementById("theme-label"),
+  engineBadge: document.getElementById("engine-badge"),
+  toggleKeyPanelBtn: document.getElementById("toggle-key-panel-btn"),
+  apiKeyBox: document.getElementById("api-key-box"),
+  geminiKeyInput: document.getElementById("gemini-key-input"),
+  saveKeyBtn: document.getElementById("save-key-btn"),
+  clearKeyBtn: document.getElementById("clear-key-btn"),
   loadExampleBtn: document.getElementById("load-example-btn"),
   wordCount: document.getElementById("word-count"),
   tabPaste: document.getElementById("tab-paste"),
@@ -196,7 +202,32 @@ function renderSavedGuides() {
     .join("");
 }
 
+function renderEmptyGuide() {
+  if (els.copyBtn) els.copyBtn.disabled = true;
+  if (els.downloadBtn) els.downloadBtn.disabled = true;
+  if (els.printBtn) els.printBtn.disabled = true;
+
+  els.guideOutput.innerHTML = `
+    <div class="guide-header-block">
+      <p class="guide-meta-line">Listo para empezar</p>
+      <h3 class="guide-doc-title">Tu guía aparecerá aquí cuando la organices</h3>
+    </div>
+    <p class="guide-prose">
+      Escribe un título y pega tus apuntes, sube un archivo (.txt, .md, .pdf o .docx) o abre una guía guardada.
+    </p>
+  `;
+}
+
 function renderGuide(guide) {
+  if (!guide) {
+    renderEmptyGuide();
+    return;
+  }
+
+  if (els.copyBtn) els.copyBtn.disabled = false;
+  if (els.downloadBtn) els.downloadBtn.disabled = false;
+  if (els.printBtn) els.printBtn.disabled = false;
+
   const sectionsMarkup = (guide.sections || [])
     .map(
       (sec) => `
@@ -379,6 +410,52 @@ async function handleRenameActiveGuide() {
   }
 }
 
+async function fetchServiceStatus() {
+  try {
+    const res = await fetch(`${API_BASE}/api/status`);
+    if (!res.ok) throw new Error();
+    const info = await res.json();
+    if (els.engineBadge) {
+      els.engineBadge.textContent = info.mode_label || "Modo local fiel al texto";
+    }
+  } catch {
+    if (els.engineBadge) {
+      els.engineBadge.textContent = "Sin conexión local";
+    }
+  }
+}
+
+async function saveApiKeyConfig(explicitKey = null) {
+  if (state.busy) return;
+  const keyToSave = explicitKey !== null ? explicitKey : (els.geminiKeyInput?.value || "").trim();
+  setBusy(true);
+  try {
+    const res = await fetch(`${API_BASE}/api/config/api-key`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: keyToSave || null })
+    });
+    if (!res.ok) throw new Error("No se pudo guardar la configuración.");
+    const info = await res.json();
+    if (els.engineBadge) {
+      els.engineBadge.textContent = info.mode_label || "Modo local fiel al texto";
+    }
+    if (els.geminiKeyInput) {
+      els.geminiKeyInput.value = "";
+    }
+    setStatus(
+      info.ai_configured
+        ? "Clave guardada. Las nuevas guías usarán la IA en la nube."
+        : "Clave eliminada. Las nuevas guías usarán el modo local fiel al texto.",
+      "info"
+    );
+  } catch {
+    setStatus("No se ha podido actualizar la clave de API.", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function fetchSavedGuides() {
   try {
     const res = await fetch(`${API_BASE}/api/guides`);
@@ -419,8 +496,8 @@ async function deleteSavedGuide(guideId) {
     }
 
     if (state.guide && String(state.guide.id) === String(guideId)) {
-      state.guide = structuredClone(SAMPLE_GUIDE);
-      renderGuide(state.guide);
+      state.guide = null;
+      renderGuide(null);
     }
 
     await fetchSavedGuides();
@@ -571,6 +648,7 @@ function handleFile(file) {
 }
 
 function guideAsMarkdown(guide) {
+  if (!guide) return "";
   const out = [`# ${guide.title}`, "", "## Visión general", guide.overview, "", "## Resumen por apartados"];
   (guide.sections || []).forEach((s) => {
     out.push(`### ${s.heading}`, s.body, "");
@@ -593,6 +671,7 @@ function guideAsMarkdown(guide) {
 }
 
 async function copyGuideText() {
+  if (!state.guide) return;
   try {
     await navigator.clipboard.writeText(guideAsMarkdown(state.guide));
     setStatus("Guía copiada al portapapeles.", "info");
@@ -602,6 +681,7 @@ async function copyGuideText() {
 }
 
 function downloadGuideFile() {
+  if (!state.guide) return;
   const md = guideAsMarkdown(state.guide);
   const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -691,6 +771,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syn
 els.tabPaste.addEventListener("click", () => switchInputTab("paste"));
 els.tabFile.addEventListener("click", () => switchInputTab("file"));
 els.notesInput.addEventListener("input", updateWordCounter);
+
 if (els.toggleKeyPanelBtn && els.apiKeyBox) {
   els.toggleKeyPanelBtn.addEventListener("click", () => {
     const willOpen = els.apiKeyBox.hidden;
@@ -709,6 +790,7 @@ if (els.saveKeyBtn) {
 if (els.clearKeyBtn) {
   els.clearKeyBtn.addEventListener("click", () => saveApiKeyConfig(""));
 }
+
 els.loadExampleBtn.addEventListener("click", loadExample);
 els.clearBtn.addEventListener("click", clearForm);
 els.buildGuideBtn.addEventListener("click", buildGuideFromNotes);
@@ -775,8 +857,8 @@ els.dropzone.addEventListener("drop", (e) => {
 
 syncThemeButton();
 updateWordCounter();
-renderGuide(state.guide);
+renderGuide(null);
+fetchServiceStatus();
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
-
