@@ -42,6 +42,7 @@ def save_guide(raw_notes: str, guide_data: dict) -> dict:
         "flow": guide_data["flow"],
         "comparison": guide_data["comparison"],
         "review_points": guide_data["review_points"],
+        "quiz": guide_data.get("quiz", []),
     }
 
     with get_connection() as conn:
@@ -116,6 +117,7 @@ def get_guide_by_id(guide_id: int) -> dict | None:
         "flow": parsed.get("flow", []),
         "comparison": parsed.get("comparison", []),
         "review_points": parsed.get("review_points", []),
+        "quiz": parsed.get("quiz", []),
     }
 
 

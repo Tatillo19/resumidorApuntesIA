@@ -872,6 +872,44 @@ body {
   color: var(--ink-secondary);
 }
 
+.quiz-list {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.quiz-card {
+  padding: var(--space-4);
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.quiz-question {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.quiz-hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+
+.quiz-actions {
+  margin-top: var(--space-3);
+}
+
+.quiz-answer {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
 .asymmetric-grid {
   display: grid;
   grid-template-columns: 1fr;

@@ -7,7 +7,7 @@ import httpx
 from dotenv import load_dotenv
 
 from chunker import NoteBlock
-from models import ComparisonRow, GlossaryEntry, StudySection
+from models import ComparisonRow, GlossaryEntry, QuizQuestion, StudySection
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -20,6 +20,7 @@ Reglas estrictas de fiabilidad:
 3. Escribe en lenguaje natural de estudio, sin mencionar bloques internos, prompts, JSON ni procesos técnicos.
 4. En "comparison", rellena "left_label" y "right_label" con los nombres reales de los dos elementos, apartados o conceptos comparados.
 5. En "review_points", incluye lo esencial para fijar antes de un examen o repaso y señala confusiones habituales o matices delicados que surjan del propio texto.
+6. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con la información de los apuntes, acompañadas de una respuesta clara y fiel al texto (y una pista breve si ayuda, o null).
 """
 
 RESPONSE_SCHEMA = {
@@ -72,6 +73,18 @@ RESPONSE_SCHEMA = {
             "type": "ARRAY",
             "items": {"type": "STRING"},
         },
+        "quiz": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "question": {"type": "STRING"},
+                    "hint": {"type": "STRING", "nullable": True},
+                    "answer": {"type": "STRING"},
+                },
+                "required": ["question", "answer"],
+            },
+        },
     },
     "required": [
         "title",
@@ -81,6 +94,7 @@ RESPONSE_SCHEMA = {
         "flow",
         "comparison",
         "review_points",
+        "quiz",
     ],
 }
 
@@ -89,7 +103,7 @@ def _first_sentence(text: str) -> str:
     cleaned = " ".join(text.split()).strip()
     if not cleaned:
         return ""
-    match = re.search(r"^(.+?[.!?])(\s|\$)", cleaned)
+    match = re.search(r"^(.+?[.!?])(\s|$)", cleaned)
     return match.group(1).strip() if match else cleaned[:220].strip()
 
 
@@ -97,7 +111,7 @@ def _strip_code_fences(raw: str) -> str:
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
+        text = re.sub(r"\s*```\$", "", text)
     return text.strip()
 
 
@@ -138,6 +152,29 @@ def _extract_glossary_fallback(blocks: list[NoteBlock]) -> list[GlossaryEntry]:
         )
 
     return entries
+
+
+def _build_fallback_quiz(sections: list[StudySection], glossary: list[GlossaryEntry]) -> list[QuizQuestion]:
+    questions: list[QuizQuestion] = []
+    for sec in sections[:3]:
+        questions.append(
+            QuizQuestion(
+                question=f"¿Qué idea central recoge el apartado «{sec.heading}»?",
+                hint=f"Revisa la lectura de «{sec.heading}».",
+                answer=sec.body,
+            )
+        )
+    for item in glossary[:2]:
+        if len(questions) >= 4:
+            break
+        questions.append(
+            QuizQuestion(
+                question=f"Según los apuntes, ¿qué es «{item.term}»?",
+                hint="Consulta el glosario de conceptos clave.",
+                answer=item.definition,
+            )
+        )
+    return questions
 
 
 def _synthesize_fallback(title: str | None, blocks: list[NoteBlock]) -> dict:
@@ -203,6 +240,8 @@ def _synthesize_fallback(title: str | None, blocks: list[NoteBlock]) -> dict:
     for sec in sections[:3]:
         review_points.append(f"{sec.heading}: {sec.body}")
 
+    quiz = _build_fallback_quiz(sections, glossary)
+
     return {
         "title": resolved_title,
         "source_label": f"Guía fiel al texto · {len(blocks)} {'bloque' if len(blocks) == 1 else 'bloques'}",
@@ -213,6 +252,7 @@ def _synthesize_fallback(title: str | None, blocks: list[NoteBlock]) -> dict:
         "flow": flow,
         "comparison": [c.model_dump() for c in comparison],
         "review_points": review_points,
+        "quiz": [q.model_dump() for q in quiz],
     }
 
 
@@ -299,6 +339,17 @@ def _sanitize_ai_guide(parsed: dict, title: str | None, blocks: list[NoteBlock])
         if isinstance(pt, str) and pt.strip()
     ]
 
+    quiz: list[QuizQuestion] = []
+    for item in (parsed.get("quiz") or []):
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        answer = str(item.get("answer") or "").strip()
+        raw_hint = item.get("hint")
+        hint = str(raw_hint).strip() if isinstance(raw_hint, str) and raw_hint.strip() else None
+        if question and answer:
+            quiz.append(QuizQuestion(question=question, hint=hint, answer=answer))
+
     resolved_title = (
         (title or "").strip()
         or str(parsed.get("title") or "").strip()
@@ -315,6 +366,7 @@ def _sanitize_ai_guide(parsed: dict, title: str | None, blocks: list[NoteBlock])
         "flow": flow or [b.heading[:28] for b in blocks[:5]],
         "comparison": [row.model_dump() for row in comparison],
         "review_points": review_points or [f"Repasa: {sec.heading}" for sec in sections[:3]],
+        "quiz": quiz or _build_fallback_quiz(sections, glossary),
     }
 
 
@@ -324,7 +376,7 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock]) -> dict | None:
         return None
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    endpoint = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent"
 
     request_body = {
         "systemInstruction": {

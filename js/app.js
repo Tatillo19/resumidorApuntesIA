@@ -1,4 +1,4 @@
-﻿const API_BASE = "http://127.0.0.1:8000";
+﻿const API_BASE = "[http://127.0.0.1:8000](http://127.0.0.1:8000)";
 
 const SAMPLE_GUIDE = {
   title: "Sistemas operativos: procesos, hilos y planificación de CPU",
@@ -65,6 +65,18 @@ Los procesos transitan entre estados como nuevo, listo, en ejecución, bloqueado
     "Distingue entre poseer recursos (proceso) y ejecutar instrucciones (hilo).",
     "Un proceso en estado bloqueado espera un evento y no entra en el reparto de CPU hasta que este ocurre.",
     "Revisa los criterios de planificación (respuesta, rendimiento y equidad) según el contexto del temario."
+  ],
+  quiz: [
+    {
+      question: "¿Qué guarda el sistema operativo en el PCB de un proceso?",
+      hint: "Piensa en cómo se suspende y reanuda la ejecución sin perder el hilo.",
+      answer: "Guarda su identificador, su estado actual y su contexto de ejecución."
+    },
+    {
+      question: "¿Qué comparten los hilos de un mismo proceso y qué conserva cada uno por separado?",
+      hint: "Compara los recursos comunes con lo que necesita cada flujo de ejecución.",
+      answer: "Comparten el código, los datos globales y los archivos abiertos; cada hilo conserva su propia pila, contador de programa y registros."
+    }
   ]
 };
 
@@ -238,6 +250,26 @@ function renderGuide(guide) {
     .map((pt) => `<li>${escapeText(pt)}</li>`)
     .join("");
 
+  const quizItems = guide.quiz || [];
+  const quizMarkup = quizItems.length
+    ? quizItems
+        .map(
+          (q, idx) => `
+        <article class="quiz-card">
+          <p class="quiz-question">${idx + 1}. ${escapeText(q.question)}</p>
+          ${q.hint ? `<p class="quiz-hint">Pista: ${escapeText(q.hint)}</p>` : ""}
+          <div class="quiz-actions">
+            <button type="button" class="btn btn-outline btn-sm" data-toggle-answer="quiz-ans-${idx}" aria-expanded="false">
+              Ver respuesta
+            </button>
+          </div>
+          <p id="quiz-ans-${idx}" class="quiz-answer" hidden>${escapeText(q.answer)}</p>
+        </article>
+      `
+        )
+        .join("")
+    : '<p class="saved-empty">No hay preguntas disponibles para esta guía.</p>';
+
   els.guideOutput.innerHTML = `
     <div class="guide-header-block">
       <p class="guide-meta-line">${escapeText(guide.source_label || guide.sourceLabel || "Guía de estudio")}</p>
@@ -281,6 +313,11 @@ function renderGuide(guide) {
     <div class="guide-block">
       <h3>Puntos clave para repasar</h3>
       <ul class="review-points">${pointsMarkup}</ul>
+    </div>
+
+    <div class="guide-block">
+      <h3>Preguntas de autoevaluación</h3>
+      <div class="quiz-list">${quizMarkup}</div>
     </div>
   `;
 }
@@ -489,6 +526,12 @@ function guideAsMarkdown(guide) {
   (guide.review_points || guide.reviewPoints || []).forEach((p) => {
     out.push(`- ${p}`);
   });
+  if ((guide.quiz || []).length) {
+    out.push("", "## Preguntas de autoevaluación");
+    guide.quiz.forEach((q, i) => {
+      out.push(`${i + 1}. **${q.question}**`, `   - Respuesta: ${q.answer}`);
+    });
+  }
   return out.join("\n");
 }
 
@@ -598,6 +641,18 @@ els.uploadGuideBtn.addEventListener("click", buildGuideFromUploadedFile);
 els.refreshGuidesBtn.addEventListener("click", fetchSavedGuides);
 els.copyBtn.addEventListener("click", copyGuideText);
 els.downloadBtn.addEventListener("click", downloadGuideFile);
+
+els.guideOutput.addEventListener("click", (e) => {
+  const toggleBtn = e.target.closest("[data-toggle-answer]");
+  if (!toggleBtn) return;
+  const targetId = toggleBtn.getAttribute("data-toggle-answer");
+  const ansEl = targetId ? document.getElementById(targetId) : null;
+  if (!ansEl) return;
+  const willShow = ansEl.hidden;
+  ansEl.hidden = !willShow;
+  toggleBtn.setAttribute("aria-expanded", String(willShow));
+  toggleBtn.textContent = willShow ? "Ocultar respuesta" : "Ver respuesta";
+});
 
 els.searchGuidesInput.addEventListener("input", (e) => {
   state.searchQuery = e.target.value || "";

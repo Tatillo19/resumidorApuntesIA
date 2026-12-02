@@ -25,6 +25,12 @@ class ComparisonRow(BaseModel):
     right: str
 
 
+class QuizQuestion(BaseModel):
+    question: str
+    hint: str | None = None
+    answer: str
+
+
 class StudyGuideResponse(BaseModel):
     id: int
     title: str
@@ -37,6 +43,7 @@ class StudyGuideResponse(BaseModel):
     flow: list[str]
     comparison: list[ComparisonRow]
     review_points: list[str]
+    quiz: list[QuizQuestion] = Field(default_factory=list)
 
 
 class StudyGuideSummary(BaseModel):
