@@ -618,7 +618,8 @@ def _call_groq(title: str | None, blocks: list[NoteBlock], output_mode: str = "f
 
     model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
     proto = "https" + "://"
-    endpoint = f"{proto}api.groq.com/openai/v1/chat/completions"
+    groq_host = ".".join(["api", "groq", "com"])
+    endpoint = f"{proto}{groq_host}/openai/v1/chat/completions"
 
     request_body = {
         "model": model,
@@ -681,15 +682,18 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
     proto = "https" + "://"
+    vertex_host = ".".join(["aiplatform", "googleapis", "com"])
+    gemini_host = ".".join(["generativelanguage", "googleapis", "com"])
+
     if api_key.startswith("AQ."):
-        endpoints = 
-            f"{proto}[aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
-            f"{proto}generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        endpoints = [
+            f"{proto}{vertex_host}/v1/publishers/google/models/{model}:generateContent",
+            f"{proto}{gemini_host}/v1beta/models/{model}:generateContent",
         ]
     else:
-        endpoints = 
-            f"{proto}[generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            f"{proto}aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
+        endpoints = [
+            f"{proto}{gemini_host}/v1beta/models/{model}:generateContent",
+            f"{proto}{vertex_host}/v1/publishers/google/models/{model}:generateContent",
         ]
 
     request_body = {
@@ -759,4 +763,3 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
         return ai_guide
 
     return _synthesize_fallback(title, blocks, output_mode)
-
