@@ -587,15 +587,16 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 
+    proto = "https" + "://"
     if api_key.startswith("AQ."):
         endpoints = [
-            f"[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
-            f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
+            f"{proto}aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
+            f"{proto}generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         ]
     else:
         endpoints = [
-            f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
-            f"[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
+            f"{proto}generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            f"{proto}aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
         ]
 
     request_body = {
@@ -656,3 +657,4 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
     if ai_guide is not None:
         return ai_guide
     return _synthesize_fallback(title, blocks, output_mode)
+
