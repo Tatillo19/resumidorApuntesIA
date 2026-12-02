@@ -9,7 +9,53 @@ from dotenv import load_dotenv
 from chunker import NoteBlock
 from models import ComparisonRow, GlossaryEntry, QuizQuestion, StudySection
 
-load_dotenv(Path(__file__).resolve().parent / ".env")
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(ENV_PATH)
+
+
+def get_ai_status() -> dict:
+    load_dotenv(ENV_PATH, override=True)
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    return {
+        "ai_configured": bool(api_key),
+        "model": model,
+        "mode_label": "IA en la nube activa" if api_key else "Modo local fiel al texto",
+    }
+
+
+def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
+    clean_key = (api_key or "").strip()
+    clean_model = (model or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+
+    existing_lines: list[str] = []
+    if ENV_PATH.exists():
+        existing_lines = ENV_PATH.read_text(encoding="utf-8").splitlines()
+
+    filtered: list[str] = []
+    for line in existing_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            filtered.append(line)
+            continue
+        if stripped.startswith("GEMINI_API_KEY=") or stripped.startswith("GEMINI_MODEL="):
+            continue
+        filtered.append(line)
+
+    if clean_key:
+        filtered.append(f"GEMINI_API_KEY={clean_key}")
+    filtered.append(f"GEMINI_MODEL={clean_model}")
+
+    ENV_PATH.write_text("\n".join(filtered).strip() + "\n", encoding="utf-8")
+
+    if clean_key:
+        os.environ["GEMINI_API_KEY"] = clean_key
+    else:
+        os.environ.pop("GEMINI_API_KEY", None)
+    os.environ["GEMINI_MODEL"] = clean_model
+
+    return get_ai_status()
+
 
 SYSTEM_STUDY_INSTRUCTION = """Eres un tutor y redactor de guías de estudio en español.
 Tu tarea es transformar apuntes y temarios en una guía de repaso clara, humana, bien estructurada y fiel al texto original.
@@ -103,7 +149,7 @@ def _first_sentence(text: str) -> str:
     cleaned = " ".join(text.split()).strip()
     if not cleaned:
         return ""
-    match = re.search(r"^(.+?[.!?])(\s|$)", cleaned)
+    match = re.search(r"^(.+?[.!?])(\s|\$)", cleaned)
     return match.group(1).strip() if match else cleaned[:220].strip()
 
 
@@ -111,7 +157,7 @@ def _strip_code_fences(raw: str) -> str:
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
-        text = re.sub(r"\s*```\$", "", text)
+        text = re.sub(r"\s*```$", "", text)
     return text.strip()
 
 
@@ -371,12 +417,13 @@ def _sanitize_ai_guide(parsed: dict, title: str | None, blocks: list[NoteBlock])
 
 
 def _call_gemini(title: str | None, blocks: list[NoteBlock]) -> dict | None:
+    load_dotenv(ENV_PATH, override=True)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    endpoint = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     request_body = {
         "systemInstruction": {
@@ -420,3 +467,4 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock]) -> dict:
     if ai_guide is not None:
         return ai_guide
     return _synthesize_fallback(title, blocks)
+

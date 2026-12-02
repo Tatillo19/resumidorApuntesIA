@@ -691,6 +691,24 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syn
 els.tabPaste.addEventListener("click", () => switchInputTab("paste"));
 els.tabFile.addEventListener("click", () => switchInputTab("file"));
 els.notesInput.addEventListener("input", updateWordCounter);
+if (els.toggleKeyPanelBtn && els.apiKeyBox) {
+  els.toggleKeyPanelBtn.addEventListener("click", () => {
+    const willOpen = els.apiKeyBox.hidden;
+    els.apiKeyBox.hidden = !willOpen;
+    els.toggleKeyPanelBtn.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen && els.geminiKeyInput) {
+      els.geminiKeyInput.focus();
+    }
+  });
+}
+
+if (els.saveKeyBtn) {
+  els.saveKeyBtn.addEventListener("click", () => saveApiKeyConfig(null));
+}
+
+if (els.clearKeyBtn) {
+  els.clearKeyBtn.addEventListener("click", () => saveApiKeyConfig(""));
+}
 els.loadExampleBtn.addEventListener("click", loadExample);
 els.clearBtn.addEventListener("click", clearForm);
 els.buildGuideBtn.addEventListener("click", buildGuideFromNotes);
@@ -761,3 +779,4 @@ renderGuide(state.guide);
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
+

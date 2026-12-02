@@ -10,6 +10,11 @@ class GuideRenameInput(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
 
 
+class ApiKeyConfigInput(BaseModel):
+    api_key: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=100)
+
+
 class StudySection(BaseModel):
     heading: str
     body: str

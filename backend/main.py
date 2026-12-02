@@ -12,8 +12,8 @@ from database import (
     update_guide_title,
 )
 from extractor import extract_text_from_upload
-from models import GuideRenameInput, NoteInput, StudyGuideResponse, StudyGuideSummary
-from synthesizer import synthesize_study_guide
+from models import ApiKeyConfigInput, GuideRenameInput, NoteInput, StudyGuideResponse, StudyGuideSummary
+from synthesizer import get_ai_status, set_gemini_api_key, synthesize_study_guide
 
 
 @asynccontextmanager
@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="IA Resumen Apuntes API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="IA Resumen Apuntes API", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,6 +36,16 @@ app.add_middleware(
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/status")
+def service_status() -> dict:
+    return {"status": "ok", **get_ai_status()}
+
+
+@app.post("/api/config/api-key")
+def update_api_key(payload: ApiKeyConfigInput) -> dict:
+    return {"status": "ok", **set_gemini_api_key(payload.api_key, payload.model)}
 
 
 @app.get("/api/guides", response_model=list[StudyGuideSummary])
