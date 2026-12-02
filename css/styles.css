@@ -1149,3 +1149,42 @@ body {
     transform: none;
   }
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .site-header,
+  .hero-intro,
+  .input-column,
+  .export-group,
+  .guide-spine,
+  .editorial-section,
+  .closing-section,
+  .site-footer,
+  .quiz-actions {
+    display: none !important;
+  }
+
+  .section,
+  .workbench,
+  .guide-column,
+  .guide-body {
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+    background: #ffffff !important;
+  }
+
+  .guide-block {
+    break-inside: avoid;
+    margin-bottom: 1.5rem;
+  }
+
+  .quiz-answer {
+    display: block !important;
+  }
+}

@@ -111,6 +111,7 @@ const els = {
   savedGuidesList: document.getElementById("saved-guides-list"),
   copyBtn: document.getElementById("copy-btn"),
   downloadBtn: document.getElementById("download-btn"),
+  printBtn: document.getElementById("print-btn"),
   guideOutput: document.getElementById("guide-output"),
   focusNotesLink: document.getElementById("focus-notes-link")
 };
@@ -641,6 +642,7 @@ els.uploadGuideBtn.addEventListener("click", buildGuideFromUploadedFile);
 els.refreshGuidesBtn.addEventListener("click", fetchSavedGuides);
 els.copyBtn.addEventListener("click", copyGuideText);
 els.downloadBtn.addEventListener("click", downloadGuideFile);
+els.printBtn.addEventListener("click", () => window.print());
 
 els.guideOutput.addEventListener("click", (e) => {
   const toggleBtn = e.target.closest("[data-toggle-answer]");
@@ -701,3 +703,4 @@ renderGuide(state.guide);
 fetchSavedGuides();
 initSectionHueShift();
 initScrollReveal();
+
