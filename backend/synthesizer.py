@@ -752,8 +752,57 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
     raise ValueError(last_error)
 
 
+def _call_ollama(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict | None:
+    load_dotenv(ENV_PATH, override=True)
+    model = os.getenv("OLLAMA_MODEL", "qwen3:4b").strip() or "qwen3:4b"
+    host = os.getenv("OLLAMA_HOST", "").strip() or ("http" + "://127.0.0.1:11434")
+    endpoint = f"{host.rstrip('/')}/api/chat"
+
+    request_body = {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "format": "json",
+        "options": {
+            "temperature": 0.3,
+        },
+        "messages": [
+            {
+                "role": "system",
+                "content": SYSTEM_STUDY_INSTRUCTION + "\n" + GROQ_JSON_SCHEMA_INSTRUCTION,
+            },
+            {
+                "role": "user",
+                "content": _build_study_prompt(title, blocks, output_mode),
+            },
+        ],
+    }
+
+    try:
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(endpoint, json=request_body)
+            if response.status_code >= 400:
+                return None
+
+            payload = response.json()
+            raw_text = ((payload.get("message") or {}).get("content") or "").strip()
+            if not raw_text:
+                return None
+
+            cleaned_json = _strip_code_fences(raw_text)
+            cleaned_json = re.sub(r"<think>.*?</think>", "", cleaned_json, flags=re.DOTALL).strip()
+            parsed = json.loads(cleaned_json)
+            return _sanitize_ai_guide(parsed, title, blocks, output_mode, provider_name="Ollama")
+    except Exception:
+        return None
+
+
 def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict:
-    """Prioriza Groq si hay clave configurada; si no, usa Gemini o el motor local."""
+    """Prioriza Ollama local; si no está disponible, usa Groq, Gemini o el motor local."""
+    ollama_guide = _call_ollama(title, blocks, output_mode)
+    if ollama_guide is not None:
+        return ollama_guide
+
     groq_guide = _call_groq(title, blocks, output_mode)
     if groq_guide is not None:
         return groq_guide
@@ -763,4 +812,5 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
         return ai_guide
 
     return _synthesize_fallback(title, blocks, output_mode)
+
 
