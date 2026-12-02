@@ -575,7 +575,7 @@ def _sanitize_ai_guide(
         "flow": flow or ([b.heading[:28] for b in blocks[:5]] if output_mode == "full" else []),
         "comparison": [row.model_dump() for row in comparison],
         "review_points": review_points or ([f"Repasa: {sec.heading}" for sec in sections[:3]] if output_mode == "full" else []),
-        "quiz": (quiz or _build_fallback_quiz(sections, glossary)) if output_mode == "full" else [],
+        "quiz": [q.model_dump() for q in (quiz or _build_fallback_quiz(sections, glossary))] if output_mode == "full" else [],
     }
 
 
@@ -661,5 +661,6 @@ def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mo
     if ai_guide is not None:
         return ai_guide
     return _synthesize_fallback(title, blocks, output_mode)
+
 
 
