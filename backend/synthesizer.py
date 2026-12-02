@@ -57,16 +57,17 @@ def set_gemini_api_key(api_key: str | None, model: str | None = None) -> dict:
     return get_ai_status()
 
 
-SYSTEM_STUDY_INSTRUCTION = """Eres un tutor y redactor de guías de estudio en español.
-Tu tarea es transformar apuntes, documentos y temarios en un resumen o guía de repaso clara, humana, bien estructurada y fiel al texto original.
+SYSTEM_STUDY_INSTRUCTION = """Eres un tutor y redactor de resúmenes y guías de estudio en español.
+Tu tarea es sintetizar apuntes, documentos y temarios en un texto claro, bien explicado y fiel al original.
 
-Reglas estrictas de fiabilidad:
-1. Usa ÚNICAMENTE la información que aparece en los apuntes proporcionados. No inventes datos, cifras, fechas, autores ni ejemplos que no estén respaldados por el texto. Si un ejemplo no se deduce claramente de los apuntes, deja "example" en null.
-2. Sintetiza TODO el recorrido del documento (contexto/problema, idea principal, funcionamiento, argumentos clave y conclusión), nunca te quedes solo con las primeras líneas.
-3. Escribe en lenguaje natural, sin mencionar bloques internos, prompts, JSON ni procesos técnicos.
-4. En "comparison", rellena "left_label" y "right_label" con los nombres reales de los dos elementos, apartados o conceptos comparados.
-5. En "review_points", incluye lo esencial para fijar antes de un examen o repaso y señala matices clave que surjan del propio texto.
-6. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con la información del texto, acompañadas de una respuesta clara y fiel (y una pista breve si ayuda, o null).
+Reglas estrictas de redacción y fiabilidad:
+1. REDACCIÓN PROPIA EN TERCERA PERSONA: Redacta siempre en tercera persona o estilo impersonal objetivo (nunca en primera persona como "yo", "nosotros", "crecimos", "tenemos" o "nuestro", aunque el texto original esté escrito así). Explica las ideas con tus propias palabras de forma fluida y directa, evitando copiar frases literales.
+2. FIDELIDAD Y TÉRMINOS CLAVE: Conserva los conceptos importantes, nombres propios, definiciones, datos y términos técnicos del texto original, sin inventar información externa. Si un ejemplo no aparece o no se deduce directamente del texto, deja "example" en null.
+3. COBERTURA COMPLETA: Recoge todo el recorrido del material (contexto o problema, idea central, funcionamiento/desarrollo, beneficios o consecuencias y conclusión).
+4. Sin mencionar procesos internos, prompts, JSON ni bloques técnicos.
+5. En "comparison", rellena "left_label" y "right_label" con los nombres reales de los dos elementos o enfoques comparados.
+6. En "review_points", destaca las ideas esenciales de repaso y posibles confusiones que surjan del texto.
+7. En "quiz", redacta entre 3 y 5 preguntas de autoevaluación respondibles exclusivamente con el contenido del texto, con respuesta clara y pista breve (o null).
 """
 
 RESPONSE_SCHEMA = {
@@ -176,7 +177,6 @@ def _split_paragraphs_and_sentences(text: str) -> list[list[str]]:
         raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned_p) if s.strip()]
         valid_sents: list[str] = []
         for s_idx, sent in enumerate(raw_sents):
-            # Descarta líneas cortas que son solo un título sin punto final
             if s_idx == 0 and len(raw_sents) == 1 and len(sent.split()) <= 8 and not sent.endswith("."):
                 continue
             if _is_meaningful_sentence(sent):
@@ -230,7 +230,6 @@ def _extract_best_sentences(text: str, max_sentences: int = 4) -> list[str]:
             sc = _score_sentence(sent, p_idx, total_paras, word_freq)
             scored.append((sc, p_idx, s_idx, sent))
 
-    # Selecciona las mejores frases evitando repetir varias del mismo párrafo si hay otros párrafos
     scored_sorted = sorted(scored, key=lambda x: x[0], reverse=True)
     chosen: list[tuple[int, int, str]] = []
     used_paras: set[int] = set()
@@ -353,7 +352,6 @@ def _build_sections_from_single_block(block: NoteBlock) -> list[StudySection]:
         body = " ".join(best) if best else _first_sentence(block.content)
         return [StudySection(heading=block.heading, body=body)]
 
-    # Agrupa los párrafos del documento continuo en 2 a 4 puntos temáticos para no repetir ni truncar
     sections: list[StudySection] = []
     step = max(1, (len(para_sents) + 2) // 3)
     labels = [
@@ -433,7 +431,7 @@ def _synthesize_fallback(title: str | None, blocks: list[NoteBlock], output_mode
                 review_points.append(f"{sec.heading}: {sec.body}")
 
     quiz = _build_fallback_quiz(sections, glossary) if output_mode == "full" else []
-    mode_tag = "Resumen directo" if output_mode == "summary" else "Guía fiel al texto"
+    mode_tag = "Resumen directo (modo local)" if output_mode == "summary" else "Guía fiel al texto (modo local)"
 
     return {
         "title": resolved_title,
@@ -462,9 +460,9 @@ def _build_study_prompt(title: str | None, blocks: list[NoteBlock], output_mode:
     title_text = (title or "").strip() or "Propón un título claro y fiel al temario"
 
     mode_instruction = (
-        "Modo solicitado: RESUMEN A SECAS. Centra el esfuerzo en un 'overview' completo y claro que recoja toda la esencia del documento, y desglosa en 'sections' los puntos principales bien sintetizados. Puedes dejar glossary, comparison, review_points y quiz vacíos."
+        "Modo solicitado: RESUMEN A SECAS. Redacta en tercera persona con tus propias palabras un 'overview' completo y claro que recoja toda la esencia del documento manteniendo sus términos importantes, y desglosa en 'sections' los puntos principales bien sintetizados. Puedes dejar glossary, comparison, review_points y quiz vacíos."
         if output_mode == "summary"
-        else "Modo solicitado: GUÍA COMPLETA. Genera tanto el resumen completo ('overview' y 'sections') como el glosario, esquema visual, puntos clave de repaso y preguntas de autoevaluación."
+        else "Modo solicitado: GUÍA COMPLETA. Redacta en tercera persona con tus propias palabras manteniendo los términos importantes del texto tanto el resumen ('overview' y 'sections') como el glosario, esquema visual, puntos clave de repaso y preguntas de autoevaluación."
     )
 
     return f"""Título indicado: {title_text}
@@ -588,7 +586,17 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
         return None
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    endpoint = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent"
+
+    if api_key.startswith("AQ."):
+        endpoints = [
+            f"[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
+            f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
+        ]
+    else:
+        endpoints = [
+            f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent",
+            f"[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent",
+        ]
 
     request_body = {
         "systemInstruction": {
@@ -601,29 +609,45 @@ def _call_gemini(title: str | None, blocks: list[NoteBlock], output_mode: str = 
             }
         ],
         "generationConfig": {
-            "temperature": 0.2,
+            "temperature": 0.35,
+            "thinkingConfig": {"thinkingBudget": 8192},
             "responseMimeType": "application/json",
             "responseSchema": RESPONSE_SCHEMA,
         },
     }
 
+    last_error = "No se pudo conectar con Gemini."
     try:
-        with httpx.Client(timeout=60.0) as client:
-            response = client.post(endpoint, params={"key": api_key}, json=request_body)
-            response.raise_for_status()
-            payload = response.json()
+        with httpx.Client(timeout=90.0) as client:
+            for endpoint in endpoints:
+                response = client.post(endpoint, params={"key": api_key}, json=request_body)
+                if response.status_code >= 400:
+                    err_msg = ""
+                    try:
+                        err_msg = response.json().get("error", {}).get("message", "")
+                    except Exception:
+                        err_msg = response.text[:180]
+                    last_error = f"Error de Gemini ({response.status_code}): {err_msg or 'revisa tu API key o el modelo configurado.'}"
+                    continue
 
-        candidates = payload.get("candidates") or []
-        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-        raw_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
-        if not raw_text:
-            return None
+                payload = response.json()
+                candidates = payload.get("candidates") or []
+                parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+                raw_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                if not raw_text:
+                    last_error = "Gemini devolvió una respuesta vacía."
+                    continue
 
-        cleaned_json = _strip_code_fences(raw_text)
-        parsed = json.loads(cleaned_json)
-        return _sanitize_ai_guide(parsed, title, blocks, output_mode)
-    except Exception:
-        return None
+                cleaned_json = _strip_code_fences(raw_text)
+                parsed = json.loads(cleaned_json)
+                result = _sanitize_ai_guide(parsed, title, blocks, output_mode)
+                if result is not None:
+                    return result
+                last_error = "La respuesta de Gemini no tuvo la estructura esperada."
+    except Exception as exc:
+        raise ValueError(f"No se pudo completar la petición a Gemini: {exc}") from exc
+
+    raise ValueError(last_error)
 
 
 def synthesize_study_guide(title: str | None, blocks: list[NoteBlock], output_mode: str = "full") -> dict:
