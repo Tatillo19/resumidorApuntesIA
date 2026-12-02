@@ -2,6 +2,7 @@
 from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from chunker import split_notes_with_context
 from database import (
@@ -33,6 +34,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Error interno al procesar: {exc}"},
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
@@ -109,3 +119,4 @@ async def create_guide_from_upload(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return save_guide(extracted_text, synthesized)
+
