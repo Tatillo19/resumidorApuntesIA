@@ -1,9 +1,10 @@
 ﻿from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from chunker import split_notes_with_context
-from database import get_guide_by_id, init_db, list_guides, save_guide
+from database import delete_guide_by_id, get_guide_by_id, init_db, list_guides, save_guide
+from extractor import extract_text_from_upload
 from models import NoteInput, StudyGuideResponse, StudyGuideSummary
 from synthesizer import synthesize_study_guide
 
@@ -14,7 +15,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="IA Resumen Apuntes API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="IA Resumen Apuntes API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -43,6 +44,13 @@ def get_single_guide(guide_id: int) -> dict:
     return guide
 
 
+@app.delete("/api/guides/{guide_id}", status_code=204)
+def remove_guide(guide_id: int) -> None:
+    deleted = delete_guide_by_id(guide_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Guía no encontrada.")
+
+
 @app.post("/api/guides", response_model=StudyGuideResponse, status_code=201)
 def create_study_guide(payload: NoteInput) -> dict:
     cleaned_notes = payload.raw_notes.strip()
@@ -52,3 +60,20 @@ def create_study_guide(payload: NoteInput) -> dict:
     blocks = split_notes_with_context(cleaned_notes)
     synthesized = synthesize_study_guide(payload.title, blocks)
     return save_guide(cleaned_notes, synthesized)
+
+
+@app.post("/api/guides/upload", response_model=StudyGuideResponse, status_code=201)
+async def create_guide_from_upload(
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+) -> dict:
+    content = await file.read()
+    try:
+        extracted_text, suggested_title = extract_text_from_upload(file.filename or "", content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    resolved_title = (title or "").strip() or suggested_title
+    blocks = split_notes_with_context(extracted_text)
+    synthesized = synthesize_study_guide(resolved_title, blocks)
+    return save_guide(extracted_text, synthesized)

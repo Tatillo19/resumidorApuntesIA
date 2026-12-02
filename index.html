@@ -153,15 +153,26 @@
 
             <div id="panel-file" class="tab-panel" role="tabpanel" aria-labelledby="tab-file" hidden>
               <label for="file-input" id="dropzone" class="dropzone">
-                <input type="file" id="file-input" accept=".txt,.md,text/plain,text/markdown" hidden />
+                <input
+                  type="file"
+                  id="file-input"
+                  accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  hidden
+                />
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                   <path d="M12 16V4M12 4l-4 4M12 4l4 4" />
                   <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                 </svg>
-                <span class="dropzone-primary">Elige o arrastra un archivo .txt o .md</span>
-                <span class="dropzone-secondary">El contenido se cargará en el editor para revisarlo</span>
+                <span class="dropzone-primary">Elige o arrastra un archivo .txt, .md, .pdf o .docx</span>
+                <span class="dropzone-secondary">Se procesará directamente para crear tu guía guardada</span>
                 <span id="file-badge" class="file-badge" hidden></span>
               </label>
+
+              <div class="upload-actions">
+                <button type="button" id="upload-guide-btn" class="btn btn-accent">
+                  Generar guía desde archivo
+                </button>
+              </div>
             </div>
 
             <div id="status-message" class="status-note" role="status" aria-live="polite" hidden></div>
@@ -178,6 +189,13 @@
                 <h3 id="saved-heading" class="saved-title">Guías guardadas</h3>
                 <button type="button" id="refresh-guides-btn" class="btn btn-quiet">Actualizar</button>
               </div>
+              <label for="search-guides-input" class="visually-hidden">Buscar en guías guardadas</label>
+              <input
+                type="search"
+                id="search-guides-input"
+                class="field-input search-input"
+                placeholder="Filtrar por título de tema..."
+              />
               <ul id="saved-guides-list" class="saved-list">
                 <li class="saved-empty">Cargando guías...</li>
               </ul>

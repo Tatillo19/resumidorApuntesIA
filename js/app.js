@@ -71,6 +71,8 @@ Los procesos transitan entre estados como nuevo, listo, en ejecución, bloqueado
 const state = {
   guide: structuredClone(SAMPLE_GUIDE),
   savedGuides: [],
+  selectedFile: null,
+  searchQuery: "",
   busy: false
 };
 
@@ -88,10 +90,12 @@ const els = {
   fileInput: document.getElementById("file-input"),
   dropzone: document.getElementById("dropzone"),
   fileBadge: document.getElementById("file-badge"),
+  uploadGuideBtn: document.getElementById("upload-guide-btn"),
   statusMessage: document.getElementById("status-message"),
   clearBtn: document.getElementById("clear-btn"),
   buildGuideBtn: document.getElementById("build-guide-btn"),
   refreshGuidesBtn: document.getElementById("refresh-guides-btn"),
+  searchGuidesInput: document.getElementById("search-guides-input"),
   savedGuidesList: document.getElementById("saved-guides-list"),
   copyBtn: document.getElementById("copy-btn"),
   downloadBtn: document.getElementById("download-btn"),
@@ -119,8 +123,10 @@ function clearStatus() {
 function setBusy(isBusy) {
   state.busy = isBusy;
   els.buildGuideBtn.disabled = isBusy;
+  els.uploadGuideBtn.disabled = isBusy;
   els.refreshGuidesBtn.disabled = isBusy;
   els.buildGuideBtn.textContent = isBusy ? "Organizando..." : "Organizar guía";
+  els.uploadGuideBtn.textContent = isBusy ? "Procesando archivo..." : "Generar guía desde archivo";
 }
 
 function updateWordCounter() {
@@ -140,20 +146,36 @@ function switchInputTab(mode) {
 }
 
 function renderSavedGuides() {
-  if (!state.savedGuides.length) {
-    els.savedGuidesList.innerHTML =
-      '<li class="saved-empty">Aún no hay guías guardadas. Organiza un apunte para conservarlo.</li>';
+  const q = state.searchQuery.trim().toLowerCase();
+  const filtered = q
+    ? state.savedGuides.filter((g) => (g.title || "").toLowerCase().includes(q))
+    : state.savedGuides;
+
+  if (!filtered.length) {
+    const emptyMsg = q
+      ? "No hay guías guardadas que coincidan con ese filtro."
+      : "Aún no hay guías guardadas. Organiza un apunte para conservarlo.";
+    els.savedGuidesList.innerHTML = `<li class="saved-empty">${escapeText(emptyMsg)}</li>`;
     return;
   }
 
-  els.savedGuidesList.innerHTML = state.savedGuides
+  els.savedGuidesList.innerHTML = filtered
     .map((item) => {
       const blocksText = `${item.blocks_count} ${item.blocks_count === 1 ? "bloque" : "bloques"}`;
+      const safeId = escapeText(String(item.id));
       return `
-        <li>
-          <button type="button" class="saved-item-btn" data-guide-id="${escapeText(String(item.id))}">
+        <li class="saved-row">
+          <button type="button" class="saved-item-btn" data-open-id="${safeId}">
             <span class="saved-item-name">${escapeText(item.title)}</span>
             <span class="saved-item-meta">${escapeText(blocksText)}</span>
+          </button>
+          <button
+            type="button"
+            class="saved-delete-btn"
+            data-delete-id="${safeId}"
+            aria-label="Borrar guía ${escapeText(item.title)}"
+          >
+            Borrar
           </button>
         </li>
       `;
@@ -292,6 +314,28 @@ async function openSavedGuide(guideId) {
   }
 }
 
+async function deleteSavedGuide(guideId) {
+  if (state.busy) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/guides/${encodeURIComponent(guideId)}`, {
+      method: "DELETE"
+    });
+    if (!res.ok) {
+      throw new Error("No se pudo borrar la guía.");
+    }
+
+    if (state.guide && String(state.guide.id) === String(guideId)) {
+      state.guide = structuredClone(SAMPLE_GUIDE);
+      renderGuide(state.guide);
+    }
+
+    await fetchSavedGuides();
+    setStatus("Guía eliminada de tu cuaderno guardado.", "info");
+  } catch {
+    setStatus("No se ha podido eliminar la guía seleccionada.", "error");
+  }
+}
+
 async function buildGuideFromNotes() {
   if (state.busy) return;
   const raw = els.notesInput.value.trim();
@@ -334,6 +378,51 @@ async function buildGuideFromNotes() {
   }
 }
 
+async function buildGuideFromUploadedFile() {
+  if (state.busy) return;
+  const file = state.selectedFile || els.fileInput.files?.[0];
+  if (!file) {
+    setStatus("Selecciona primero un archivo .txt, .md, .pdf o .docx.", "error");
+    return;
+  }
+
+  setBusy(true);
+  clearStatus();
+
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const customTitle = els.topicTitle.value.trim();
+    if (customTitle) {
+      formData.append("title", customTitle);
+    }
+
+    const res = await fetch(`${API_BASE}/api/guides/upload`, {
+      method: "POST",
+      body: formData
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "No se pudo procesar el archivo.");
+    }
+
+    const created = await res.json();
+    state.guide = created;
+    renderGuide(state.guide);
+    await fetchSavedGuides();
+    setStatus(`Guía creada y guardada a partir de «${file.name}».`, "info");
+  } catch (err) {
+    const msg =
+      err instanceof TypeError
+        ? "No se pudo conectar con el servicio local (127.0.0.1:8000). Comprueba que está activo."
+        : err.message;
+    setStatus(msg, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
 function loadExample() {
   els.topicTitle.value = SAMPLE_GUIDE.title;
   els.notesInput.value = SAMPLE_GUIDE.rawNotes;
@@ -348,6 +437,7 @@ function clearForm() {
   els.topicTitle.value = "";
   els.notesInput.value = "";
   els.fileInput.value = "";
+  state.selectedFile = null;
   els.fileBadge.hidden = true;
   els.fileBadge.textContent = "";
   updateWordCounter();
@@ -356,28 +446,34 @@ function clearForm() {
 
 function handleFile(file) {
   if (!file) return;
-  if (!/\.(txt|md)$/i.test(file.name)) {
-    setStatus("Por ahora se admiten archivos en formato .txt o .md.", "error");
+  if (!/\.(txt|md|pdf|docx)$/i.test(file.name)) {
+    setStatus("Formatos compatibles: .txt, .md, .pdf y .docx.", "error");
     return;
   }
 
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const text = typeof ev.target?.result === "string" ? ev.target.result : "";
-    els.notesInput.value = text;
-    if (!els.topicTitle.value.trim()) {
-      els.topicTitle.value = file.name.replace(/\.(txt|md)$/i, "");
-    }
-    els.fileBadge.textContent = file.name;
-    els.fileBadge.hidden = false;
-    switchInputTab("paste");
-    updateWordCounter();
-    setStatus(`Archivo «${file.name}» cargado en el editor.`, "info");
-  };
-  reader.onerror = () => {
-    setStatus("No se ha podido leer el archivo seleccionado.", "error");
-  };
-  reader.readAsText(file, "UTF-8");
+  state.selectedFile = file;
+  els.fileBadge.textContent = `Archivo listo: ${file.name}`;
+  els.fileBadge.hidden = false;
+
+  if (/\.(txt|md)$/i.test(file.name)) {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = typeof ev.target?.result === "string" ? ev.target.result : "";
+      els.notesInput.value = text;
+      if (!els.topicTitle.value.trim()) {
+        els.topicTitle.value = file.name.replace(/\.(txt|md)$/i, "");
+      }
+      updateWordCounter();
+    };
+    reader.readAsText(file, "UTF-8");
+  } else if (!els.topicTitle.value.trim()) {
+    els.topicTitle.value = file.name.replace(/\.(pdf|docx)$/i, "");
+  }
+
+  setStatus(
+    `Archivo «${file.name}» seleccionado. Pulsa «Generar guía desde archivo» para procesarlo.`,
+    "info"
+  );
 }
 
 function guideAsMarkdown(guide) {
@@ -498,14 +594,27 @@ els.notesInput.addEventListener("input", updateWordCounter);
 els.loadExampleBtn.addEventListener("click", loadExample);
 els.clearBtn.addEventListener("click", clearForm);
 els.buildGuideBtn.addEventListener("click", buildGuideFromNotes);
+els.uploadGuideBtn.addEventListener("click", buildGuideFromUploadedFile);
 els.refreshGuidesBtn.addEventListener("click", fetchSavedGuides);
 els.copyBtn.addEventListener("click", copyGuideText);
 els.downloadBtn.addEventListener("click", downloadGuideFile);
 
+els.searchGuidesInput.addEventListener("input", (e) => {
+  state.searchQuery = e.target.value || "";
+  renderSavedGuides();
+});
+
 els.savedGuidesList.addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-guide-id]");
-  if (!btn) return;
-  openSavedGuide(btn.getAttribute("data-guide-id"));
+  const deleteBtn = e.target.closest("[data-delete-id]");
+  if (deleteBtn) {
+    deleteSavedGuide(deleteBtn.getAttribute("data-delete-id"));
+    return;
+  }
+
+  const openBtn = e.target.closest("[data-open-id]");
+  if (openBtn) {
+    openSavedGuide(openBtn.getAttribute("data-open-id"));
+  }
 });
 
 els.focusNotesLink.addEventListener("click", () => {

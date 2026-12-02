@@ -65,7 +65,7 @@ def save_guide(raw_notes: str, guide_data: dict) -> dict:
     return {"id": guide_id, "created_at": created_at, **payload}
 
 
-def list_guides(limit: int = 20) -> list[dict]:
+def list_guides(limit: int = 50) -> list[dict]:
     with get_connection() as conn:
         rows = conn.execute(
             """
@@ -117,3 +117,13 @@ def get_guide_by_id(guide_id: int) -> dict | None:
         "comparison": parsed.get("comparison", []),
         "review_points": parsed.get("review_points", []),
     }
+
+
+def delete_guide_by_id(guide_id: int) -> bool:
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "DELETE FROM study_guides WHERE id = ?",
+            (guide_id,),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
